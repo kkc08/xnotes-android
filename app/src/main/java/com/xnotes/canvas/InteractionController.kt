@@ -181,6 +181,7 @@ class InteractionController(
 ) {
     /** Whether the system clipboard currently holds an image (provided by the host). */
     var clipboardHasImage: () -> Boolean = { false }
+    var hasSavedCutImages: () -> Boolean = { false }
 
     /** The inline-flow caret controller; TEXT-tool gestures route here (installed by the Editor). */
     var flowText: FlowTextController? = null
@@ -3818,7 +3819,7 @@ class InteractionController(
         }
         // Arm to grab an item, to unlock one, to select text, or (on empty space) to open the paste
         // menu when there is content to paste.
-        val showEmptyMenu = !readOnly && hit == null && (hasClipboardItems() || clipboardHasImage())
+        val showEmptyMenu = !readOnly && hit == null && (hasClipboardItems() || clipboardHasImage() || hasSavedCutImages())
         if (longPressCandidate == null && longPressLocked == null && longPressTextPage < 0 && !showEmptyMenu) return
         val r = Runnable { triggerLongPress() }
         longPressRunnable = r
@@ -3869,7 +3870,7 @@ class InteractionController(
             val start = longPressStart
             val content = longPressContent
             pdfText?.longPress(textPage, state.toPageSpace(textPage, content)) {
-                if (!readOnly && (hasClipboardItems() || clipboardHasImage())) onContextMenu(start, content, null)
+                if (!readOnly && (hasClipboardItems() || clipboardHasImage() || hasSavedCutImages())) onContextMenu(start, content, null)
             }
         } else {
             // Empty space, or a locked item: open the context menu at the press point.

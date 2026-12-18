@@ -63,6 +63,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
@@ -144,6 +145,11 @@ import androidx.compose.ui.input.pointer.positionChanged
 import com.xnotes.settings.ExplorerSortKey
 import com.xnotes.settings.PinnedFolder
 import com.xnotes.ui.icons.XnotesIcons
+import com.xnotes.feature.hourly.ui.HourlyCalendarScreen
+import com.zenith.study.ZenithDatabase
+import com.zenith.study.ZenithScreen
+import com.zenith.study.ZenithTheme
+import androidx.room.Room
 import com.xnotes.ui.theme.ColorMath
 import com.xnotes.ui.theme.LocalPalette
 import com.xnotes.ui.theme.nested
@@ -157,8 +163,11 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlin.math.roundToInt
 
+/** Revision reminder requests are handed through the editor composition to Zenith without adding a global route. */
+val LocalZenithRevisionRequest = compositionLocalOf { 0 }
+
 /** Which pane the backstage shows on the right. */
-enum class BackstageView { HOME, PREFERENCES, ABOUT, TRASH, REPO_IMPORT }
+enum class BackstageView { HOME, ZENITH, HOURLY_CALENDAR, PREFERENCES, ABOUT, TRASH, REPO_IMPORT }
 
 /** Fires [onTripleTap] when invoked 3 times consecutively within 1.2 seconds. */
 @Composable
@@ -229,9 +238,16 @@ fun Backstage(
     onImportTemplate: () -> Unit = {},
     /** The New note screen asked to make a cover or page template from a picture. */
     onTemplateFromImage: (com.xnotes.core.template.TemplateKind) -> Unit = {},
+    /** Hide the backstage navigation while the embedded PW page is in fullscreen mode. */
+    onBrowserFullscreenChanged: (Boolean) -> Unit = {},
 ) {
     // Below this width the sidebar becomes a slide-over drawer instead of a persistent pane.
     val compact = LocalConfiguration.current.screenWidthDp < COMPACT_WIDTH_DP
+    var browserFullscreen by remember { mutableStateOf(false) }
+    val updateBrowserFullscreen: (Boolean) -> Unit = { full ->
+        browserFullscreen = full
+        onBrowserFullscreenChanged(full)
+    }
     // A folder is required to import into; without one, send the user to pick a folder first.
     val calls = ExplorerCalls(
         openFile = onOpenFile,
@@ -249,7 +265,10 @@ fun Backstage(
     )
     // The backstage is the root of the stack — ordinary base content, not a dialog. The activity
     // window already runs edge-to-edge with the system bars hidden (EditorActivity.applyFullscreen).
-    BackstageContent(editor, compact, view, onSelectView, calls, onExitApp, onImportCodeTheme, onImportFont, onBackup)
+    BackstageContent(
+        editor, compact, view, onSelectView, calls, onExitApp, onImportCodeTheme, onImportFont, onBackup,
+        browserFullscreen, updateBrowserFullscreen,
+    )
 }
 
 /** Width at or above which the sidebar is a persistent pane rather than a drawer. */
@@ -285,6 +304,8 @@ private fun BackstageContent(
     onImportCodeTheme: () -> Unit,
     onImportFont: () -> Unit,
     onBackup: (Boolean) -> Unit,
+    browserFullscreen: Boolean,
+    onBrowserFullscreenChanged: (Boolean) -> Unit,
 ) {
     val palette = LocalPalette.current
     var createMode by remember { mutableStateOf(CreateMode.NONE) }
@@ -377,12 +398,24 @@ private fun BackstageContent(
         }
     }
 
-    if (compact) {
+    if (browserFullscreen && view == BackstageView.REPO_IMPORT) {
+        // Let the embedded page occupy the whole app window, including the normally persistent
+        // navigation rail/sidebar; the PW tab owns the in-page exit and system Back handlers.
+        BackstageMain(
+            Modifier.fillMaxSize(), editor, view, compact, true, {}, { selectView(BackstageView.HOME) },
+            calls, createMode, { createMode = it }, onImportCodeTheme, onImportFont, onBackup, link,
+            { selectView(BackstageView.PREFERENCES) }, { selectView(BackstageView.REPO_IMPORT) },
+            browserFullscreen = true,
+            onBrowserFullscreenChanged = onBrowserFullscreenChanged,
+        )
+    } else if (compact) {
         Box(Modifier.fillMaxSize().background(palette.desk.toComposeColor())) {
             BackstageMain(
                 Modifier.fillMaxSize(), editor, view, compact, drawerOpen, { animateClose = true; drawerOpen = true }, { selectView(BackstageView.HOME) },
                 calls, createMode, { createMode = it }, onImportCodeTheme, onImportFont, onBackup, link, { selectView(BackstageView.PREFERENCES) },
                 { selectView(BackstageView.REPO_IMPORT) },
+                browserFullscreen = false,
+                onBrowserFullscreenChanged = onBrowserFullscreenChanged,
             )
             AnimatedVisibility(
                 visible = drawerOpen,
@@ -422,6 +455,8 @@ private fun BackstageContent(
                 editor, view, compact, true, { setRailed(false) }, { selectView(BackstageView.HOME) },
                 calls, createMode, { createMode = it }, onImportCodeTheme, onImportFont, onBackup, link, { selectView(BackstageView.PREFERENCES) },
                 { selectView(BackstageView.REPO_IMPORT) },
+                browserFullscreen = false,
+                onBrowserFullscreenChanged = onBrowserFullscreenChanged,
             )
             // Both stay composed so a fold never pays to build one; only the current one is measured and placed.
             Layout(
@@ -511,6 +546,8 @@ private fun BackstageSidebar(modifier: Modifier, nav: SidebarNav, onCollapse: ()
         Spacer(Modifier.height(4.dp))
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             Command(XnotesIcons.home, stringResource(R.string.home), selected = nav.homeSelected) { nav.onHome() }
+            Command(XnotesIcons.clock, stringResource(R.string.zenith), selected = nav.view == BackstageView.ZENITH) { nav.onSelectView(BackstageView.ZENITH) }
+            Command(XnotesIcons.tableEdit, stringResource(R.string.hourly_calendar), selected = nav.view == BackstageView.HOURLY_CALENDAR) { nav.onSelectView(BackstageView.HOURLY_CALENDAR) }
             nav.recent?.let { on -> Command(XnotesIcons.clock, stringResource(R.string.recent), selected = on) { nav.onRecent() } }
             if (nav.colors.isNotEmpty()) {
                 SidebarLabel(stringResource(R.string.toolbar_colours))
@@ -558,6 +595,8 @@ private fun BackstageRail(modifier: Modifier, nav: SidebarNav, onExpand: () -> U
         Spacer(Modifier.height(6.dp))
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
             RailItem(XnotesIcons.home, stringResource(R.string.home), selected = nav.homeSelected) { nav.onHome() }
+            RailItem(XnotesIcons.clock, stringResource(R.string.zenith), selected = nav.view == BackstageView.ZENITH) { nav.onSelectView(BackstageView.ZENITH) }
+            RailItem(XnotesIcons.tableEdit, stringResource(R.string.hourly_calendar), selected = nav.view == BackstageView.HOURLY_CALENDAR) { nav.onSelectView(BackstageView.HOURLY_CALENDAR) }
             nav.recent?.let { on -> RailItem(XnotesIcons.clock, stringResource(R.string.recent), selected = on) { nav.onRecent() } }
             if (nav.pins.isNotEmpty()) Spacer(Modifier.height(8.dp))
             nav.pins.forEachIndexed { i, pin ->
@@ -596,6 +635,8 @@ private fun BackstageMain(
     link: ExplorerLink,
     onOpenPreferences: () -> Unit,
     onOpenRepoImport: () -> Unit,
+    browserFullscreen: Boolean,
+    onBrowserFullscreenChanged: (Boolean) -> Unit,
 ) {
     val palette = LocalPalette.current
     Column(modifier) {
@@ -621,13 +662,52 @@ private fun BackstageMain(
                 }
             }
         }
-        Box(Modifier.weight(1f).fillMaxWidth().padding(start = PANE_GUTTER, end = PANE_GUTTER, top = 4.dp, bottom = 12.dp)) {
+        Box(
+            if (browserFullscreen) Modifier.weight(1f).fillMaxSize()
+            else Modifier.weight(1f).fillMaxWidth().padding(start = PANE_GUTTER, end = PANE_GUTTER, top = 4.dp, bottom = 12.dp)
+        ) {
             when (view) {
                 BackstageView.HOME -> HomePane(editor, calls, createMode, onCreateMode, sidebarOpen, onShowSidebar, link, onOpenRepoImport)
+                BackstageView.ZENITH -> ZenithPane()
+                BackstageView.HOURLY_CALENDAR -> HourlyCalendarScreen()
                 BackstageView.PREFERENCES -> PreferencesPane(editor, compact, sidebarOpen, onShowSidebar, onBackToHome, onImportCodeTheme, onImportFont, onBackup)
                 BackstageView.TRASH -> TrashPane(editor, sidebarOpen, onShowSidebar, onOpenPreferences)
                 BackstageView.ABOUT -> AboutPane()
-                BackstageView.REPO_IMPORT -> RepoImportPane(editor, onBack = onBackToHome)
+                BackstageView.REPO_IMPORT -> RepoImportPane(
+                    editor,
+                    onBack = onBackToHome,
+                    onFullscreenChanged = onBrowserFullscreenChanged,
+                )
+            }
+        }
+    }
+}
+
+/** Zenith's original study system; Hourly Calendar is a separate Backstage destination. */
+@Composable
+private fun ZenithPane() {
+    val palette = LocalPalette.current
+    val revisionRequest = LocalZenithRevisionRequest.current
+    val context = LocalContext.current
+    val database = remember(context) {
+        Room.databaseBuilder(context.applicationContext, ZenithDatabase::class.java, "zenith-study.db").build()
+    }
+    val ownerScope = rememberCoroutineScope()
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(XnotesIcons.clock, null, tint = palette.accent.toComposeColor(), modifier = Modifier.size(22.dp))
+            Column {
+                Text("ZENITH", color = palette.accent.toComposeColor(), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+                Text("Your independent study system", color = palette.textDim.toComposeColor(), style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            ZenithTheme {
+                ZenithScreen(database.zenithStateDao(), ownerScope, revisionRequest)
             }
         }
     }

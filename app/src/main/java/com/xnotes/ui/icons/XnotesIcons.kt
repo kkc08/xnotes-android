@@ -270,6 +270,13 @@ object XnotesIcons {
     /** Two panes with a divider down the middle: opening a pair of files side by side. */
     val split = icon(rect(3.0, 3.0, 18.0, 18.0), "M12 3v18")
 
+    /** AI sparkle used for selected-text and image-question actions. */
+    val aiSparkle = icon(
+        "M12 2.5L14.2 9.2L21 11.5L14.2 13.8L12 20.5L9.8 13.8L3 11.5L9.8 9.2Z",
+        "M19 3v3",
+        "M17.5 4.5h3",
+    )
+
     // The tab menu: close every other tab, close those to the right, part a split pair, swap its sides.
     val closeOthers = icon(rect(3.0, 3.0, 18.0, 18.0), "M9 9l6 6", "M15 9l-6 6")
     val closeRight = icon("M3 12h12", "M10 7l5 5-5 5", "M20 4v16")

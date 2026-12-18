@@ -9,6 +9,8 @@
          foreground service so a recording carries on with the screen off or another app in front.
          Android 13 and later also ask whether that service may show its notification. -->
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -34,6 +36,11 @@
         android:largeHeap="true"
         android:supportsRtl="false"
         android:theme="@style/Theme.Xnotes">
+        <activity
+            android:name=".CameraCaptureActivity"
+            android:exported="false"
+            android:screenOrientation="unspecified"
+            android:theme="@style/Theme.Xnotes" />
         <activity
             android:name=".EditorActivity"
             android:exported="true"

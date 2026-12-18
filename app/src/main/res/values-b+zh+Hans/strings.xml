@@ -286,8 +286,9 @@
     <string name="cancel">取消</string>
     <string name="close_pane">关闭此窗格</string>
     <string name="paste_image">粘贴图片</string>
+    <string name="paste_from_clipboard">从剪贴板粘贴</string>
     <string name="insert_image_ellipsis">插入图片…</string>
-    <string name="take_photo">拍照</string>
+    <string name="take_photo">打开相机</string>
     <string name="stickers">贴纸</string>
     <string name="add_stickers">添加贴纸…</string>
     <string name="no_stickers">尚无贴纸。</string>
@@ -669,6 +670,13 @@
     <string name="share_as_image">分享为图片</string>
     <string name="unlock">解锁</string>
     <string name="paste_here">粘贴到此处</string>
+    <string name="image_cut_board_title">已剪切图片</string>
+    <string name="image_cut_board_empty">还没有保存剪切的图片。</string>
+    <string name="image_cut_board_item">已剪切的图片</string>
+    <string name="image_cut_saving">正在保存图片…</string>
+    <string name="paste_copied_selection">在此处粘贴复制的选区</string>
+    <string name="image_cut_pin">固定</string>
+    <string name="image_cut_unpin">取消固定</string>
     <string name="paste_markdown">粘贴为 Markdown</string>
     <string name="paste_code">粘贴为代码</string>
 

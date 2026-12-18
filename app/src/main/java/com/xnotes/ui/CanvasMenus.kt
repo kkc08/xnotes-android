@@ -1,5 +1,7 @@
 package com.xnotes.ui
 
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.border
@@ -10,28 +12,37 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.GridOff
 import androidx.compose.material.icons.outlined.TableChart
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -39,7 +50,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -583,9 +597,11 @@ interface LongPressMenuHost {
 
     val hasClipboardItems: Boolean
     val clipboardHasImage: Boolean
+    val hasSavedCutImages: Boolean
 
     fun pasteItemsAt(content: com.xnotes.core.geometry.Pt)
     fun pasteClipboardImageAt(content: com.xnotes.core.geometry.Pt)
+    fun pasteSavedCutImageAt(id: String, content: com.xnotes.core.geometry.Pt)
     fun dismissContextMenu()
 
     /** Release [item], so it can be selected again. */
@@ -599,26 +615,133 @@ interface LongPressMenuHost {
  */
 @Composable
 fun LongPressMenu(host: LongPressMenuHost, onInsertImageAt: (com.xnotes.core.geometry.Pt) -> Unit) {
-    val target = host.contextMenu ?: return
-    val density = LocalDensity.current
-    val xDp = with(density) { target.viewportX.toFloat().toDp() }
-    val yDp = with(density) { target.viewportY.toFloat().toDp() }
-
-    Box(modifier = Modifier.offset(xDp, yDp).size(1.dp)) {
-        DropdownMenu(expanded = true, onDismissRequest = { host.dismissContextMenu() }) {
-            val locked = target.locked
-            if (locked != null) {
-                MenuItem(stringResource(R.string.unlock), XnotesIcons.unlock) { host.unlockItem(locked); host.dismissContextMenu() }
-                return@DropdownMenu
+    val context = LocalContext.current
+    var boardPoint by remember(host) { mutableStateOf<com.xnotes.core.geometry.Pt?>(null) }
+    val target = host.contextMenu
+    if (target != null) {
+        val density = LocalDensity.current
+        val xDp = with(density) { target.viewportX.toFloat().toDp() }
+        val yDp = with(density) { target.viewportY.toFloat().toDp() }
+        Box(modifier = Modifier.offset(xDp, yDp).size(1.dp)) {
+            DropdownMenu(expanded = true, onDismissRequest = { host.dismissContextMenu() }) {
+                val locked = target.locked
+                if (locked != null) {
+                    MenuItem(stringResource(R.string.unlock), XnotesIcons.unlock) { host.unlockItem(locked); host.dismissContextMenu() }
+                } else {
+                    if (host.hasClipboardItems) {
+                        MenuItem(stringResource(R.string.paste_here), XnotesIcons.paste) {
+                            host.pasteItemsAt(target.content)
+                            host.dismissContextMenu()
+                        }
+                    }
+                    // Keep the cut-image board separate from Android's system clipboard. In
+                    // particular, "Paste image" must not silently insert only the most recent
+                    // clipboard image when the user is trying to choose from their cut history.
+                    MenuItem(stringResource(R.string.paste_image), XnotesIcons.image) {
+                        com.xnotes.platform.ImageCutBoard.importClipboardImage(context)
+                        boardPoint = target.content
+                        host.dismissContextMenu()
+                    }
+                    if (host.clipboardHasImage) {
+                        MenuItem(stringResource(R.string.paste_from_clipboard), XnotesIcons.image) {
+                            host.pasteClipboardImageAt(target.content)
+                            host.dismissContextMenu()
+                        }
+                    }
+                    MenuItem(stringResource(R.string.insert_image_ellipsis), XnotesIcons.plus) { onInsertImageAt(target.content); host.dismissContextMenu() }
+                }
             }
-            if (host.hasClipboardItems) {
-                MenuItem(stringResource(R.string.paste_here), XnotesIcons.paste) { host.pasteItemsAt(target.content); host.dismissContextMenu() }
-            }
-            if (host.clipboardHasImage) {
-                MenuItem(stringResource(R.string.paste_image), XnotesIcons.image) { host.pasteClipboardImageAt(target.content); host.dismissContextMenu() }
-            }
-            MenuItem(stringResource(R.string.insert_image_ellipsis), XnotesIcons.plus) { onInsertImageAt(target.content); host.dismissContextMenu() }
         }
+    }
+    boardPoint?.let { point ->
+        CutImageBoardDialog(
+            host = host,
+            point = point,
+            onDismiss = { boardPoint = null },
+        )
+    }
+}
+
+@Composable
+private fun CutImageBoardDialog(
+    host: LongPressMenuHost,
+    point: com.xnotes.core.geometry.Pt,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val entries = com.xnotes.platform.ImageCutBoard.entries
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.image_cut_board_title)) },
+        text = {
+            Column(Modifier.fillMaxWidth()) {
+                if (host.hasClipboardItems) {
+                    TextButton(
+                        onClick = { host.pasteItemsAt(point); onDismiss() },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(stringResource(R.string.paste_copied_selection)) }
+                }
+                if (entries.isEmpty() && com.xnotes.platform.ImageCutBoard.isLoading) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                } else if (entries.isEmpty()) {
+                    Text(stringResource(R.string.image_cut_board_empty), modifier = Modifier.padding(vertical = 16.dp))
+                } else {
+                    LazyColumn(Modifier.heightIn(max = 420.dp)) {
+                        items(entries.sortedWith(compareByDescending<com.xnotes.platform.ImageCutEntry> { it.pinned }.thenByDescending { it.createdAt }), key = { it.id }) { entry ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth().clickable(enabled = !entry.saving) {
+                                    host.pasteSavedCutImageAt(entry.id, point)
+                                    onDismiss()
+                                }.padding(vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                CutImageThumbnail(entry)
+                                Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                                    Text(stringResource(R.string.image_cut_board_item))
+                                    Text(
+                                        if (entry.saving) stringResource(R.string.image_cut_saving) else remember(entry.createdAt) {
+                                            java.text.DateFormat.getDateTimeInstance().format(java.util.Date(entry.createdAt))
+                                        },
+                                        color = LocalPalette.current.textDim.toComposeColor(),
+                                        fontSize = 12.sp,
+                                    )
+                                }
+                                TextButton(onClick = {
+                                    com.xnotes.platform.ImageCutBoard.setPinned(context, entry.id, !entry.pinned)
+                                }) {
+                                    Text(stringResource(if (entry.pinned) R.string.image_cut_unpin else R.string.image_cut_pin))
+                                }
+                                TextButton(onClick = { com.xnotes.platform.ImageCutBoard.delete(context, entry.id) }) {
+                                    Text(stringResource(R.string.delete))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.done)) } },
+    )
+}
+
+@Composable
+private fun CutImageThumbnail(entry: com.xnotes.platform.ImageCutEntry) {
+    val bitmap by produceState<android.graphics.Bitmap?>(null, entry.id, entry.saving) {
+        value = if (entry.saving) null else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(entry.file.absolutePath, bounds)
+                var sample = 1
+                while (bounds.outWidth / sample > 180 || bounds.outHeight / sample > 180) sample *= 2
+                BitmapFactory.decodeFile(entry.file.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
+            }.getOrNull()
+        }
+    }
+    Box(
+        Modifier.size(58.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
+        contentAlignment = Alignment.Center,
+    ) {
+        bitmap?.let { Image(it.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
     }
 }
 
@@ -639,7 +762,7 @@ fun FlowEditMenu(editor: Editor) {
     var pasteOpen by remember { mutableStateOf(false) }
 
     val barHeightPx = with(density) { 48.dp.toPx() }
-    val barWidthPx = with(density) { (4 * 46 + 8).dp.toPx() }
+    val barWidthPx = with(density) { (5 * 46 + 8).dp.toPx() }
     val gap = with(density) { 10.dp.toPx() }
     // When pushed below the selection, also clear the teardrop handles hanging there.
     val handleClearance = with(density) { (2 * com.xnotes.canvas.TextHandles.RADIUS_DP).dp.toPx() }
@@ -664,6 +787,9 @@ fun FlowEditMenu(editor: Editor) {
             }
             ActionIcon(XnotesIcons.copy, stringResource(R.string.copy), enabled = hasSelection, shortcut = Keys.COPY) {
                 editor.flowCopy(); editor.dismissFlowContextMenu()
+            }
+            ActionIcon(XnotesIcons.aiSparkle, "Ask AI", enabled = hasSelection) {
+                editor.flowAskAi(); editor.dismissFlowContextMenu()
             }
             Box {
                 ActionIcon(XnotesIcons.paste, stringResource(R.string.paste), enabled = hasClip) { pasteOpen = true }
@@ -706,7 +832,7 @@ fun PdfSelectionMenu(editor: Editor) {
     val marks = if (editor.readOnly) emptyList() else PDF_MARKS
 
     val barHeightPx = with(density) { 48.dp.toPx() }
-    val barWidthPx = with(density) { ((1 + marks.size + if (actions.isEmpty()) 0 else 1) * 46 + 8).dp.toPx() }
+    val barWidthPx = with(density) { ((2 + marks.size + if (actions.isEmpty()) 0 else 1) * 46 + 8).dp.toPx() }
     val gap = with(density) { 10.dp.toPx() }
     val margin = with(density) { 8.dp.toPx() }
     // When pushed below the selection, also clear the teardrop handles hanging there.
@@ -728,6 +854,7 @@ fun PdfSelectionMenu(editor: Editor) {
                 .padding(horizontal = BAR_END),
         ) {
             ActionIcon(XnotesIcons.copy, stringResource(R.string.copy), shortcut = Keys.COPY) { editor.copyPdfText() }
+            ActionIcon(XnotesIcons.aiSparkle, "Ask AI") { editor.askAiPdfText() }
             for ((type, icon, label) in marks) {
                 ActionIcon(icon, stringResource(label)) { editor.markPdfSelection(type) }
             }
@@ -765,7 +892,7 @@ fun MarkupMenu(editor: Editor) {
     var colorsOpen by remember { mutableStateOf(false) }
     var kindsOpen by remember { mutableStateOf(false) }
     val reading = editor.readOnly
-    val icons = (if (reading) 1 else 5) + if (menu.openLink != null) 1 else 0
+    val icons = (if (reading) 2 else 6) + if (menu.openLink != null) 1 else 0
     val barHeightPx = with(density) { 48.dp.toPx() }
     val barWidthPx = with(density) { (icons * 46 + 8).dp.toPx() }
     val gap = with(density) { 10.dp.toPx() }
@@ -822,6 +949,7 @@ fun MarkupMenu(editor: Editor) {
             }
             if (!reading) ActionIcon(XnotesIcons.note, stringResource(R.string.markup_note)) { editor.editMarkupNote() }
             ActionIcon(XnotesIcons.copy, stringResource(R.string.copy)) { editor.copyMarkupText() }
+            ActionIcon(XnotesIcons.aiSparkle, "Ask AI") { editor.askAiMarkupText() }
             if (!reading) ActionIcon(XnotesIcons.trash, stringResource(R.string.delete)) { editor.deleteMarkup() }
             if (menu.openLink != null) ActionIcon(XnotesIcons.link, stringResource(R.string.open_link)) { editor.openMarkupLink() }
         }

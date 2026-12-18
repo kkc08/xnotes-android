@@ -340,6 +340,9 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     var hasPdf by mutableStateOf(false)
         private set
 
+    /** Set by the host screen while its AI assistant is available. */
+    var onAskAiText: ((String) -> Unit)? = null
+
     /** The markup tool was asked for while the note had no PDF; it comes back with the next note that has one. */
     private var markupResting = false
 
@@ -389,6 +392,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     private val batchDir = tempDir("batchpdf")
 
     init {
+        com.xnotes.platform.ImageCutBoard.load(appContext)
         // The purge above took the files of what an earlier editor in this process copied.
         if (pane == Pane.PRIMARY) {
             PageClipboard.put(null)
@@ -1471,6 +1475,14 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         cm.setPrimaryClip(android.content.ClipData.newPlainText(appContext.getString(R.string.copy), menu.markup.text))
     }
 
+    /** Sends only the marked PDF text to the assistant after the user explicitly taps Ask AI. */
+    fun askAiMarkupText() {
+        val menu = markupMenu ?: return
+        val text = menu.markup.text.trim()
+        markupMenu = null
+        if (text.isNotEmpty()) onAskAiText?.invoke(text)
+    }
+
     fun openMarkupLink() {
         val open = markupMenu?.openLink ?: return
         markupMenu = null
@@ -1570,6 +1582,15 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             val cm = appContext.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
                 as? android.content.ClipboardManager ?: return@withPdfSelectionText
             runCatching { cm.setPrimaryClip(android.content.ClipData.newPlainText("xnotes text", text)) }
+        }
+        pdfText.clear()
+    }
+
+    /** Reads the selected PDF text using the same background path as Copy, then opens the assistant. */
+    fun askAiPdfText() {
+        withPdfSelectionText { text ->
+            val clean = text.trim()
+            if (clean.isNotEmpty()) onAskAiText?.invoke(clean)
         }
         pdfText.clear()
     }
@@ -1834,6 +1855,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         onViewSettingsChanged(com.xnotes.canvas.ViewSettings(), viewSettings)
         view.onKey = { e -> e.action == android.view.KeyEvent.ACTION_DOWN && handleKeyDown(e) }
         controller.clipboardHasImage = { com.xnotes.platform.SystemClipboard.hasImage(appContext) }
+        controller.hasSavedCutImages = { com.xnotes.platform.ImageCutBoard.isLoading || com.xnotes.platform.ImageCutBoard.entries.isNotEmpty() }
         controller.onMarkupTap = { at, withLink -> tapMarkup(at, withLink) }
         controller.onTap = { at -> tapClosesNotePeek(at) }
         controller.onBareTap = { onCanvasTap?.invoke() }
@@ -2074,9 +2096,15 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
 
     override val hasClipboardItems: Boolean get() = controller.hasClipboardItems()
     override val clipboardHasImage: Boolean get() = com.xnotes.platform.SystemClipboard.hasImage(appContext)
+    override val hasSavedCutImages: Boolean get() = com.xnotes.platform.ImageCutBoard.isLoading || com.xnotes.platform.ImageCutBoard.entries.isNotEmpty()
 
     override fun copySelection() = controller.copySelection()
-    override fun cutSelection() = controller.cutSelection()
+    override fun cutSelection() {
+        com.xnotes.platform.ImageCutBoard.recordCut(
+            appContext, controller.selectedItems().filterIsInstance<ImageItem>(),
+        )
+        controller.cutSelection()
+    }
     override fun duplicateSelection() = controller.duplicateSelection()
     override fun lockSelection() = controller.lockSelection()
     override fun unlockItem(item: com.xnotes.core.model.CanvasItem) = controller.unlockItem(item)
@@ -2279,6 +2307,13 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     }
 
     override fun pasteClipboardImageAt(content: com.xnotes.core.geometry.Pt) = pasteClipboardImage(content)
+
+    override fun pasteSavedCutImageAt(id: String, content: com.xnotes.core.geometry.Pt) {
+        autosaveScope.launch {
+            val bytes = withContext(Dispatchers.IO) { com.xnotes.platform.ImageCutBoard.readBytes(appContext, id) }
+            if (bytes != null) insertImageAt(bytes, content) else message = appContext.getString(R.string.err_read_image)
+        }
+    }
 
     /** Insert the clipboard's image at [at] (the current page when null), read off the main thread. */
     private fun pasteClipboardImage(at: com.xnotes.core.geometry.Pt?) {
@@ -3717,7 +3752,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
 
     /** The match to stay on when a scan reruns because the note changed. */
     private var searchKeep: SearchHit? = null
-    private var searchStampSeen = 0L
+    private var searchContentVersionSeen = -1
 
     /** A fresh query's first match is brought into view once it is known (an edit's rerun stays put). */
     private var searchReveal = false
@@ -3754,7 +3789,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     fun openSearchSession() {
         if (search != null) return
         search = SearchSession(searchCorpus(pdfSource), searchUi, searchWorker).also { it.onResults = ::onSearchResults }
-        searchStampSeen = searchStamp()
+        searchContentVersionSeen = contentVersion
         runSearch(now = true)
     }
 
@@ -3833,24 +3868,13 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         }
     }
 
-    /** Changes whenever what a search reads does: the flow, the page list, a text box. */
-    private fun searchStamp(): Long {
-        var stamp = flowStamp()
-        for (p in state.document.pages) {
-            stamp = stamp * 31 + System.identityHashCode(p) + (p.pdfKey ?: -1)
-            for (item in p.items) {
-                if (item is com.xnotes.core.model.TextItem) stamp = stamp * 31 + System.identityHashCode(item) + item.text.hashCode()
-            }
-        }
-        return stamp
-    }
-
-    /** Looks again when an edit changed what the open search reads, staying on the match it was on. */
+    /**
+     * [refreshContent] advances this version for every searchable document edit. Using it directly
+     * avoids hashing every page and text box on the UI thread whenever an open search is refreshed.
+     */
     private fun refreshSearch() {
-        if (search == null) return
-        val stamp = searchStamp()
-        if (stamp == searchStampSeen) return
-        searchStampSeen = stamp
+        if (search == null || searchContentVersionSeen == contentVersion) return
+        searchContentVersionSeen = contentVersion
         runSearch(now = false, keep = searchCurrent)
     }
 
@@ -8968,7 +8992,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             ctrl && e.keyCode == android.view.KeyEvent.KEYCODE_E -> keyActions.exportPdf()
             ctrl && e.keyCode == android.view.KeyEvent.KEYCODE_C && pdfText.selection != null -> copyPdfText()
             ctrl && e.keyCode == android.view.KeyEvent.KEYCODE_C -> controller.copySelection()
-            ctrl && e.keyCode == android.view.KeyEvent.KEYCODE_X -> controller.cutSelection()
+            ctrl && e.keyCode == android.view.KeyEvent.KEYCODE_X -> cutSelection()
             ctrl && e.keyCode == android.view.KeyEvent.KEYCODE_V -> controller.pasteAtViewCentre()
             ctrl && e.keyCode == android.view.KeyEvent.KEYCODE_D -> controller.duplicateSelection()
             ctrl && e.keyCode == android.view.KeyEvent.KEYCODE_G -> if (shift) ungroupSelection() else groupSelection()
@@ -10394,6 +10418,14 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     fun flowCut() = flowCopySelection(cut = true)
 
     fun flowCopy() = flowCopySelection(cut = false)
+
+    /** Sends the selected flow-text fragment only after an explicit Ask AI action. */
+    fun flowAskAi() {
+        val selection = flowText.selection.normalized()
+        if (selection.collapsed) return
+        val text = CellIndex(liveFlow.paragraphs).textOf(liveFlow.paragraphs, selection).trim()
+        if (text.isNotEmpty()) onAskAiText?.invoke(text)
+    }
 
     fun flowDeleteSelection() {
         val sel = flowText.selection.normalized()

@@ -7,6 +7,12 @@ import android.webkit.URLUtil
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.WebChromeClient
+import android.webkit.ValueCallback
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.graphics.Color as AndroidColor
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,6 +24,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -40,9 +47,12 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -70,10 +80,10 @@ import com.xnotes.ui.theme.LocalPalette
 import com.xnotes.ui.theme.toComposeColor
 import kotlinx.coroutines.launch
 
-internal enum class RepoImportTab { GITHUB, WEB, DOWNLOADS }
+internal enum class RepoImportTab { GITHUB, WEB, PW, STUDY_TUBE, VIDEO_PLAYER, DOWNLOADS }
 
-private const val ANNAS_ARCHIVE_URL = "https://annas-archive.gl/"
-private val ALLOWED_BROWSE_HOSTS = listOf("annas-archive.gl")
+private const val ANNAS_ARCHIVE_URL = "https://annas-archive.is/"
+private val ALLOWED_BROWSE_HOSTS = listOf("annas-archive.is")
 
 private fun isAllowedBrowseHost(host: String?): Boolean {
     val h = host?.lowercase() ?: return false
@@ -93,15 +103,17 @@ private fun looksLikeDownloadUrl(url: String): Boolean {
         lower.contains("slow_download")
 }
 
-/** Hidden section (opened by tapping "Notepad" 3 times) for GitHub PDF import, Pull from Web, and Downloads. */
+/** Hidden section (opened by tapping "Notepad" 3 times) for GitHub PDF import, web/PW browsing, and Downloads. */
 @Composable
 internal fun RepoImportPane(
     editor: Editor,
     onBack: () -> Unit,
     initialTab: RepoImportTab = RepoImportTab.GITHUB,
+    onFullscreenChanged: (Boolean) -> Unit = {},
 ) {
     val palette = LocalPalette.current
     var activeTab by remember(initialTab) { mutableStateOf(initialTab) }
+    var pwFullscreen by remember { mutableStateOf(false) }
     val downloads by BackgroundDownloadManager.items.collectAsState()
 
     val textColor = palette.text.toComposeColor()
@@ -110,47 +122,58 @@ internal fun RepoImportPane(
     val onAccentColor = palette.onAccent.toComposeColor()
 
     Column(Modifier.fillMaxSize()) {
-        // Top bar with Back, Title, and top-right DownloadStatusPill
-        Row(
-            Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(XnotesIcons.prev, contentDescription = "Back", tint = textColor, modifier = Modifier.size(24.dp))
+        if (!pwFullscreen) {
+            // Top bar with Back, Title, and top-right DownloadStatusPill
+            Row(
+                Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onBack) {
+                    Icon(XnotesIcons.prev, contentDescription = "Back", tint = textColor, modifier = Modifier.size(24.dp))
+                }
+                Spacer(Modifier.width(4.dp))
+                Text("PDF Importer", color = textColor, fontWeight = FontWeight.Bold, fontSize = 19.sp)
+                Spacer(Modifier.weight(1f))
+                DownloadStatusPill(
+                    onClick = { activeTab = RepoImportTab.DOWNLOADS },
+                    modifier = Modifier.padding(end = 8.dp),
+                )
             }
-            Spacer(Modifier.width(4.dp))
-            Text("PDF Importer", color = textColor, fontWeight = FontWeight.Bold, fontSize = 19.sp)
-            Spacer(Modifier.weight(1f))
-            DownloadStatusPill(
-                onClick = { activeTab = RepoImportTab.DOWNLOADS },
-                modifier = Modifier.padding(end = 8.dp),
-            )
+
+            // Hidden app tools: GitHub PDF import, Anna's Archive, PW, and in-app downloads.
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                val doneCount = downloads.count { it.status == DownloadStatus.DONE }
+                val activeCount = downloads.count { it.status == DownloadStatus.QUEUED || it.status == DownloadStatus.DOWNLOADING }
+                val dlLabel = when {
+                    activeCount > 0 -> "Downloads ($activeCount)"
+                    doneCount > 0 -> "Downloads ($doneCount)"
+                    else -> "Downloads"
+                }
+                TabChip("GitHub", activeTab == RepoImportTab.GITHUB, accentColor, onAccentColor, textColor, palette.surface.toComposeColor()) {
+                    activeTab = RepoImportTab.GITHUB
+                }
+                TabChip("Pull from Web", activeTab == RepoImportTab.WEB, accentColor, onAccentColor, textColor, palette.surface.toComposeColor()) {
+                    activeTab = RepoImportTab.WEB
+                }
+                TabChip("PW", activeTab == RepoImportTab.PW, accentColor, onAccentColor, textColor, palette.surface.toComposeColor()) {
+                    activeTab = RepoImportTab.PW
+                }
+                TabChip("Study Tube", activeTab == RepoImportTab.STUDY_TUBE, accentColor, onAccentColor, textColor, palette.surface.toComposeColor()) {
+                    activeTab = RepoImportTab.STUDY_TUBE
+                }
+                TabChip("Video Player", activeTab == RepoImportTab.VIDEO_PLAYER, accentColor, onAccentColor, textColor, palette.surface.toComposeColor()) {
+                    activeTab = RepoImportTab.VIDEO_PLAYER
+                }
+                TabChip(dlLabel, activeTab == RepoImportTab.DOWNLOADS, accentColor, onAccentColor, textColor, palette.surface.toComposeColor()) {
+                    activeTab = RepoImportTab.DOWNLOADS
+                }
+            }
         }
 
-        // Tab switcher: GitHub | Pull from Web | Downloads
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            val doneCount = downloads.count { it.status == DownloadStatus.DONE }
-            val activeCount = downloads.count { it.status == DownloadStatus.QUEUED || it.status == DownloadStatus.DOWNLOADING }
-            val dlLabel = when {
-                activeCount > 0 -> "Downloads ($activeCount)"
-                doneCount > 0 -> "Downloads ($doneCount)"
-                else -> "Downloads"
-            }
-            TabChip("GitHub", activeTab == RepoImportTab.GITHUB, accentColor, onAccentColor, textColor, palette.surface.toComposeColor()) {
-                activeTab = RepoImportTab.GITHUB
-            }
-            TabChip("Pull from Web", activeTab == RepoImportTab.WEB, accentColor, onAccentColor, textColor, palette.surface.toComposeColor()) {
-                activeTab = RepoImportTab.WEB
-            }
-            TabChip(dlLabel, activeTab == RepoImportTab.DOWNLOADS, accentColor, onAccentColor, textColor, palette.surface.toComposeColor()) {
-                activeTab = RepoImportTab.DOWNLOADS
-            }
-        }
-
-        Spacer(Modifier.height(6.dp))
+        if (!pwFullscreen) Spacer(Modifier.height(6.dp))
 
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (activeTab) {
@@ -160,6 +183,15 @@ internal fun RepoImportPane(
                 RepoImportTab.WEB -> PullFromWebTab(
                     onDownloadStarted = { /* stays in web view; top-right pill shows live progress */ },
                 )
+                RepoImportTab.PW -> PWBrowserTab(
+                    onDownloads = { activeTab = RepoImportTab.DOWNLOADS },
+                    onFullscreenChanged = {
+                        pwFullscreen = it
+                        onFullscreenChanged(it)
+                    },
+                )
+                RepoImportTab.STUDY_TUBE -> StudyTubeTab()
+                RepoImportTab.VIDEO_PLAYER -> NewPipeVideoPlayerTab(editor)
                 RepoImportTab.DOWNLOADS -> DownloadsTab(
                     editor = editor,
                     downloads = downloads,
@@ -615,7 +647,7 @@ private fun PullFromWebTab(
                                 onDownloadStarted()
                                 return true
                             }
-                            bannerMsg = "Blocked: only annas-archive.gl is allowed."
+                            bannerMsg = "Blocked: only annas-archive.is is allowed."
                             return true
                         }
                     }
@@ -640,6 +672,218 @@ private fun PullFromWebTab(
                 }
             },
         )
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun PWBrowserTab(
+    onDownloads: () -> Unit,
+    onFullscreenChanged: (Boolean) -> Unit,
+) {
+    val context = LocalContext.current
+    var browser by remember { mutableStateOf<WebView?>(null) }
+    var host by remember { mutableStateOf<FrameLayout?>(null) }
+    var customView by remember { mutableStateOf<View?>(null) }
+    var customViewCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
+    var progress by remember { mutableIntStateOf(0) }
+    var canGoBack by remember { mutableStateOf(false) }
+    var canGoForward by remember { mutableStateOf(false) }
+    var fullscreen by remember { mutableStateOf(false) }
+    var downloadNotice by remember { mutableStateOf<String?>(null) }
+    var pendingFileChooser by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        pendingFileChooser?.onReceiveValue(uris.takeIf { it.isNotEmpty() }?.toTypedArray() ?: emptyArray())
+        pendingFileChooser = null
+    }
+
+    val dimColor = LocalPalette.current.textDim.toComposeColor()
+    val accentColor = LocalPalette.current.accent.toComposeColor()
+    val surface = LocalPalette.current.surface.toComposeColor()
+
+    fun setFullscreen(value: Boolean) {
+        fullscreen = value
+        onFullscreenChanged(value)
+    }
+
+    fun closeCustomView() {
+        customView?.let { view -> host?.removeView(view) }
+        customView = null
+        browser?.visibility = View.VISIBLE
+        customViewCallback?.onCustomViewHidden()
+        customViewCallback = null
+        setFullscreen(false)
+    }
+
+    androidx.activity.compose.BackHandler(enabled = fullscreen) {
+        if (customView != null) closeCustomView() else setFullscreen(false)
+    }
+
+    Column(Modifier.fillMaxSize().background(surface)) {
+        if (!fullscreen) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                TextButton(onClick = { browser?.takeIf { it.canGoBack() }?.goBack() }, enabled = canGoBack) { Text("Back") }
+                TextButton(onClick = { browser?.takeIf { it.canGoForward() }?.goForward() }, enabled = canGoForward) { Text("Forward") }
+                TextButton(onClick = { browser?.reload() }) { Text("Reload") }
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = onDownloads) { Text("Downloads") }
+                TextButton(onClick = { setFullscreen(true) }) { Text("Fullscreen") }
+            }
+        }
+        if (progress in 1..99 && !fullscreen) {
+            LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth(), color = accentColor)
+        }
+        downloadNotice?.let { notice ->
+            if (!fullscreen) Text(
+                notice,
+                color = dimColor,
+                fontSize = 12.sp,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+            )
+        }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { ctx ->
+                    FrameLayout(ctx).apply {
+                        setBackgroundColor(AndroidColor.BLACK)
+                        val container = this
+                        val page = WebView(ctx).apply {
+                            settings.javaScriptEnabled = true
+                            settings.domStorageEnabled = true
+                            settings.useWideViewPort = true
+                            settings.loadWithOverviewMode = true
+                            settings.builtInZoomControls = true
+                            settings.displayZoomControls = false
+                            settings.javaScriptCanOpenWindowsAutomatically = true
+                            settings.setSupportMultipleWindows(false)
+                            settings.allowFileAccess = false
+                            settings.allowContentAccess = true
+                            settings.mediaPlaybackRequiresUserGesture = false
+                            if (android.os.Build.VERSION.SDK_INT >= 26) settings.safeBrowsingEnabled = true
+                            CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+
+                            webViewClient = object : WebViewClient() {
+                                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                                    val uri = request?.url ?: return false
+                                    // Keep navigation inside Notepad for normal web pages, but never
+                                    // hand javascript:, file:, or arbitrary intent: URLs to a WebView.
+                                    return uri.scheme?.lowercase() !in setOf("http", "https")
+                                }
+
+                                override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                                    canGoBack = view?.canGoBack() == true
+                                    canGoForward = view?.canGoForward() == true
+                                }
+
+                                override fun onPageFinished(view: WebView?, url: String?) {
+                                    canGoBack = view?.canGoBack() == true
+                                    canGoForward = view?.canGoForward() == true
+                                    progress = 100
+                                }
+                            }
+                            webChromeClient = object : WebChromeClient() {
+                                override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                                    progress = newProgress
+                                    canGoBack = view?.canGoBack() == true
+                                    canGoForward = view?.canGoForward() == true
+                                }
+
+                                override fun onShowFileChooser(
+                                    webView: WebView?,
+                                    filePathCallback: ValueCallback<Array<Uri>>?,
+                                    fileChooserParams: FileChooserParams?,
+                                ): Boolean {
+                                    if (filePathCallback == null) return false
+                                    pendingFileChooser?.onReceiveValue(null)
+                                    pendingFileChooser = filePathCallback
+                                    val acceptTypes = fileChooserParams?.acceptTypes
+                                        ?.filter { it.isNotBlank() }
+                                        ?.toTypedArray()
+                                        ?.takeIf { it.isNotEmpty() } ?: arrayOf("*/*")
+                                    filePicker.launch(acceptTypes)
+                                    return true
+                                }
+
+                                override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+                                    val fullscreenView = view ?: return
+                                    if (customView != null) {
+                                        callback?.onCustomViewHidden()
+                                        return
+                                    }
+                                    (fullscreenView.parent as? ViewGroup)?.removeView(fullscreenView)
+                                    browser?.visibility = View.GONE
+                                    container.addView(fullscreenView, FrameLayout.LayoutParams(
+                                        ViewGroup.LayoutParams.MATCH_PARENT,
+                                        ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ))
+                                    customView = fullscreenView
+                                    customViewCallback = callback
+                                    setFullscreen(true)
+                                }
+
+                                override fun onHideCustomView() {
+                                    closeCustomView()
+                                }
+                            }
+                            setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
+                                val scheme = runCatching { Uri.parse(url).scheme?.lowercase() }.getOrNull()
+                                if (scheme !in setOf("http", "https")) {
+                                    downloadNotice = "This download link cannot be opened safely."
+                                    return@setDownloadListener
+                                }
+                                val fileName = URLUtil.guessFileName(url, contentDisposition, mimeType)
+                                BackgroundDownloadManager.enqueueUrl(
+                                    context = context,
+                                    url = url,
+                                    suggestedFileName = fileName,
+                                    cookies = CookieManager.getInstance().getCookie(url),
+                                    userAgent = userAgent,
+                                    mimeType = mimeType,
+                                )
+                                downloadNotice = "Saved to in-app Downloads: $fileName. Open Downloads to import it into Notepad."
+                            }
+                            loadUrl("https://pw.live/")
+                        }
+                        browser = page
+                        host = container
+                        addView(page, FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                        ))
+                    }
+                },
+                update = { frame ->
+                    if (host !== frame) host = frame
+                },
+                onRelease = { frame ->
+                    browser?.let { page ->
+                        (page.parent as? ViewGroup)?.removeView(page)
+                        page.stopLoading()
+                        page.destroy()
+                    }
+                    browser = null
+                    pendingFileChooser?.onReceiveValue(null)
+                    pendingFileChooser = null
+                    customView?.let(frame::removeView)
+                    host = null
+                    customView = null
+                    customViewCallback?.onCustomViewHidden()
+                    customViewCallback = null
+                },
+            )
+            if (fullscreen && customView == null) {
+                Button(
+                    onClick = { setFullscreen(false) },
+                    modifier = Modifier.align(Alignment.TopEnd).padding(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = accentColor),
+                ) { Text("Exit fullscreen", color = LocalPalette.current.onAccent.toComposeColor()) }
+            }
+        }
     }
 }
 
