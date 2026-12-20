@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name" translatable="false">Notepad</string>
+    <string name="zenith">Zenith</string>
+    <string name="hourly_calendar">Hourly Calendar</string>
 
     <!-- Tools and toolbar items -->
     <string name="tool_pen">Pen</string>
@@ -351,6 +353,7 @@
     <string name="tab_cap_closed">Closed “%1$s” to keep %2$d tabs open</string>
     <string name="tab_unload_body">To free memory, Notepad unloads the tabs used least recently. “%1$s” is next, and its changes are not saved to its file.</string>
     <string name="paste_image">Paste image</string>
+    <string name="paste_from_clipboard">Paste from clipboard</string>
     <string name="insert_image_ellipsis">Insert image…</string>
     <string name="stickers">Stickers</string>
     <string name="add_stickers">Add stickers…</string>
@@ -876,7 +879,13 @@
     <string name="add_bookmark">Add bookmark</string>
     <string name="share_as_image">Share as image</string>
     <string name="err_share_image">Couldn’t share the image.</string>
-    <string name="take_photo">Take photo</string>
+    <string name="take_photo">Open camera</string>
+    <string name="camera_capture">Capture photo</string>
+    <string name="camera_close">Close camera</string>
+    <string name="err_camera_unavailable">The camera could not be opened.</string>
+    <string name="err_camera_disconnected">The camera disconnected.</string>
+    <string name="err_camera_capture">Could not capture the photo. Please try again.</string>
+    <string name="err_camera_permission">Camera permission is needed to take a photo.</string>
     <string name="err_no_camera">No camera app to take a photo with.</string>
     <string name="pref_volume_keys_turn_pages">Volume keys turn pages</string>
     <string name="rename_bookmark">Rename bookmark</string>
@@ -911,6 +920,13 @@
     <string name="copy_as_image">Copy as image</string>
     <string name="unlock">Unlock</string>
     <string name="paste_here">Paste here</string>
+    <string name="image_cut_board_title">Cut image board</string>
+    <string name="image_cut_board_empty">No cut images have been saved yet.</string>
+    <string name="image_cut_board_item">Cut image</string>
+    <string name="image_cut_saving">Saving image…</string>
+    <string name="paste_copied_selection">Paste copied selection here</string>
+    <string name="image_cut_pin">Pin</string>
+    <string name="image_cut_unpin">Unpin</string>
     <string name="paste_markdown">Paste as Markdown</string>
     <string name="paste_code">Paste as Code</string>
 

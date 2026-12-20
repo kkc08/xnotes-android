@@ -20,4 +20,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "xnotes"
-include(":app")
+include(":app", ":feature-hourly")

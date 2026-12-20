@@ -35,7 +35,29 @@ jobs:
         run: chmod +x gradlew
 
       - name: Run Unit Tests & Build Lite Release APK
-        run: ./gradlew testDebugUnitTest assembleRelease --no-daemon
+        shell: bash
+        run: |
+          set +e
+          ./gradlew testDebugUnitTest assembleRelease --no-daemon --stacktrace > build-output.log 2>&1
+          result=$?
+          if [ "$result" -ne 0 ]; then
+            python3 - <<'PY'
+          import glob, xml.etree.ElementTree as ET
+          for report in glob.glob('app/build/test-results/**/*.xml', recursive=True):
+              try:
+                  root = ET.parse(report).getroot()
+              except Exception:
+                  continue
+              for case in root.iter('testcase'):
+                  for failure in list(case):
+                      if failure.tag in ('failure', 'error'):
+                          message = (failure.attrib.get('message', '') + ' ' + (failure.text or '')).replace('\n', ' ')[:1800]
+                          print(f"::error::Unit test {case.attrib.get('classname', '')}.{case.attrib.get('name', '')}: {message}")
+          PY
+            grep -E '(^e: |\.kt:[0-9]+:[0-9]+: error:|FAILURE:|What went wrong|Execution failed|Could not resolve|Could not find|HTTP 429|^> Task .* FAILED|FAILED|Exception|AssertionError|Expected:|Actual:)' build-output.log | tail -n 100 | while IFS= read -r line; do echo "::error::$line"; done
+            tail -n 100 build-output.log | while IFS= read -r line; do echo "::error::$line"; done
+          fi
+          exit "$result"
 
       - name: Prepare Release APK
         run: cp app/build/outputs/apk/release/app-release.apk Notepad-Lite-com.zui.notes.apk
@@ -50,14 +72,15 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="v0.9.13-notepad-lite"
+          TAG="v0.9.16-notepad-lite"
           gh release delete "$TAG" --yes --cleanup-tag 2>/dev/null || true
           gh release create "$TAG" Notepad-Lite-com.zui.notes.apk \
             --target "${{ github.sha }}" \
-            --title "Notepad Lite (com.zui.notes) v0.9.13" \
+            --title "Notepad Lite (com.zui.notes) v0.9.16" \
             --notes "Optimized **Notepad Lite** release APK (\`com.zui.notes\`):
           - **High performance**: R8-minified, resource-shrunk release build with ART baseline profiles enabled and emulator ABIs stripped
-          - **Clean UI**: Removed About/Support clutter while keeping all features & Notepad name
-          - **Triple-tap Notepad** in top-right corner for PDF Importer (GitHub folder browser + \`IIT-JEE-Materials\` preset + quick search + Pull from Web \`annas-archive.gl\`)
-          - **Parallel background downloads** with top-right progress bar & rename/import manager
+          - **Improved NVIDIA AI assistant**: quick model presets, an updated welcome panel, and a live request-process timeline
+          - **Integrated file browsing** for file opens/imports/saves; one-time Android SAF grant is used only to authorize an external File-area folder
+          - **Triple-tap Notepad** for GitHub PDF Importer, Pull from Web (\`annas-archive.is\`), Study Tube, the in-app video player, and Downloads
+          - **Parallel background downloads** with progress and an import manager
           - **Split-screen \`+\` button** in note & canvas toolbars to view two notes side-by-side"

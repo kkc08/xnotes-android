@@ -94,6 +94,7 @@ object GitHubPdfImporter {
         listing: RepoPdfListing,
         selectedPaths: List<String>,
         token: String,
+        destinationTreeUri: String?,
     ): Int {
         val cleanToken = token.trim()
         val headers = buildMap {
@@ -114,6 +115,7 @@ object GitHubPdfImporter {
                 headers = headers,
                 userAgent = "Notepad-Android",
                 mimeType = "application/pdf",
+                destinationTreeUri = destinationTreeUri,
             )
             count++
         }

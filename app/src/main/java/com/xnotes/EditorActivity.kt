@@ -101,6 +101,9 @@ import com.xnotes.R
 import com.xnotes.canvas.StylusButtonLatch
 import com.xnotes.ui.DialogButton
 import com.xnotes.ui.Editor
+import com.xnotes.ui.rememberInAppFilePickerLauncher
+import com.xnotes.ui.rememberInAppFolderPickerLauncher
+import com.xnotes.ui.rememberInAppSaveFileLauncher
 import com.xnotes.ui.Toolbar
 import com.xnotes.ui.ReadingIslands
 import com.xnotes.ui.ToolbarAround
@@ -159,6 +162,7 @@ class EditorActivity : ComponentActivity() {
     private var editor: Editor? = null
     // A PDF or markdown file handed to us by another app ("Open with" / Share); consumed once the editor is ready.
     private var pendingImport by mutableStateOf<Uri?>(null)
+    private var zenithRevisionRequest by mutableStateOf(0)
     // Whether the editor has composed; the first frame, and with it the system splash, waits for it.
     private var launched = false
 
@@ -173,6 +177,7 @@ class EditorActivity : ComponentActivity() {
         // The intent that started the task comes back whenever Android rebuilds it, from a saved state
         // or from Recents after the process died or the app was updated; it was handled the first time.
         val rebuilt = savedInstanceState != null || (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
+        if (savedInstanceState == null && intent.getBooleanExtra("openZenithRevision", false)) zenithRevisionRequest++
         if (!rebuilt) pendingImport = importUri(intent)
         // An editor that a destroyed activity left behind may still be saving. This activity's is
         // built once that is done; on a cold start nothing is pending and the content is set at once.
@@ -194,7 +199,10 @@ class EditorActivity : ComponentActivity() {
             val context = LocalContext.current
             // The tabs hear of every document the panes show, the restored session's included.
             val ed = remember { Editor(context).also { editor = it; it.tabs } }
-            LaunchedEffect(ed.fullscreen) { applyFullscreen(ed.fullscreen) }
+            var embeddedBrowserFullscreen by remember { mutableStateOf(false) }
+            LaunchedEffect(ed.fullscreen, embeddedBrowserFullscreen) {
+                applyFullscreen(ed.fullscreen || embeddedBrowserFullscreen)
+            }
             LaunchedEffect(ed.palette.desk, ed.palette.isDark) { tintSystemBars(ed.palette.desk.toComposeColor().toArgb(), light = !ed.palette.isDark) }
             var ready by remember { mutableStateOf(false) }
             // The Classic icon launches on its glitch loader instead of holding the system splash.
@@ -215,13 +223,17 @@ class EditorActivity : ComponentActivity() {
                 CompositionLocalProvider(com.xnotes.ui.LocalToolbarLook provides ed.toolbarLook, com.xnotes.ui.glass.LocalGlassLook provides ed.glassLook) {
                     Box(modifier = Modifier.fillMaxSize()) {
                         if (ready) {
-                            EditorScreen(
-                                ed,
-                                fullscreen = ed.fullscreen,
-                                onToggleFullscreen = ed::toggleFullscreen,
-                                importUri = pendingImport,
-                                onImportConsumed = { pendingImport = null },
-                            )
+                            CompositionLocalProvider(com.xnotes.ui.LocalZenithRevisionRequest provides zenithRevisionRequest) {
+                                EditorScreen(
+                                    ed,
+                                    fullscreen = ed.fullscreen || embeddedBrowserFullscreen,
+                                    onToggleFullscreen = ed::toggleFullscreen,
+                                    importUri = pendingImport,
+                                    onImportConsumed = { pendingImport = null },
+                                    openZenithRevisionRequest = zenithRevisionRequest,
+                                    onBrowserFullscreenChanged = { embeddedBrowserFullscreen = it },
+                                )
+                            }
                             SideEffect { launched = true }
                         }
                         if (glitch) {
@@ -282,6 +294,7 @@ class EditorActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (intent.getBooleanExtra("openZenithRevision", false)) zenithRevisionRequest++
         importUri(intent)?.let { pendingImport = it }
     }
 
@@ -378,6 +391,8 @@ private fun EditorScreen(
     onToggleFullscreen: () -> Unit,
     importUri: Uri? = null,
     onImportConsumed: () -> Unit = {},
+    openZenithRevisionRequest: Int = 0,
+    onBrowserFullscreenChanged: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
@@ -396,7 +411,10 @@ private fun EditorScreen(
     }
     // Backstage is the root of the stack; the editor is pushed on top only when a note is open
     // (editor.noteOpen). Every launch starts on backstage.
-    var backstageView by remember { mutableStateOf(com.xnotes.ui.BackstageView.HOME) }
+    var backstageView by remember { mutableStateOf(if (openZenithRevisionRequest > 0) com.xnotes.ui.BackstageView.ZENITH else com.xnotes.ui.BackstageView.HOURLY_CALENDAR) }
+    LaunchedEffect(openZenithRevisionRequest) {
+        if (openZenithRevisionRequest > 0) backstageView = com.xnotes.ui.BackstageView.ZENITH
+    }
     var showShareChooser by remember { mutableStateOf(false) }
     var guardAction by remember { mutableStateOf<GuardRequest?>(null) }
     var pendingAfterSave by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -425,9 +443,7 @@ private fun EditorScreen(
 
     // Which pane a "Save as" writes: the focused one at the moment the picker opened.
     var savePane by remember { mutableStateOf(editor) }
-    val createLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/octet-stream"),
-    ) { uri ->
+    val createLauncher = rememberInAppSaveFileLauncher(editor, "application/octet-stream") { uri ->
         uri?.let {
             runCatching { resolver.takePersistableUriPermission(it, rwFlags) }
             val name = displayNameOf(resolver, it)
@@ -437,10 +453,28 @@ private fun EditorScreen(
         }
     }
 
+    // The one-time system folder grant is only for first access to an external SAF tree. Persist a
+    // separate flag so Forget Folder cannot make later browsing launch Android's picker again.
+    val folderGrantPrefs = remember(context) { context.getSharedPreferences("in_app_file_browser", Context.MODE_PRIVATE) }
+    var externalFolderGrantUsed by remember(folderGrantPrefs) {
+        mutableStateOf(
+            folderGrantPrefs.getBoolean("external_folder_grant_used", false) ||
+                resolver.persistedUriPermissions.any {
+                    it.uri.authority != "${context.packageName}.documents" && (it.isReadPermission || it.isWritePermission)
+                },
+        )
+    }
+    val initialFolderGrantLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        uri?.let {
+            runCatching { resolver.takePersistableUriPermission(it, rwFlags) }
+            folderGrantPrefs.edit().putBoolean("external_folder_grant_used", true).apply()
+            externalFolderGrantUsed = true
+            editor.updateBrowseRoot(it.toString())
+        }
+    }
+
     // "Save as" for a note that is a PDF: the copy is an xnotes PDF too, exported off the main thread.
-    val createPdfLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/pdf"),
-    ) { uri ->
+    val createPdfLauncher = rememberInAppSaveFileLauncher(editor, "application/pdf") { uri ->
         uri?.let {
             runCatching { resolver.takePersistableUriPermission(it, rwFlags) }
             savePane.savePdfAs(it.toString(), displayNameOf(resolver, it)) { ok ->
@@ -455,7 +489,7 @@ private fun EditorScreen(
     // dialog at once, with the (possibly large) copy happening at Save under the "Importing PDF…" loader.
     // Many skips naming altogether (each note takes its source file's name) and the explorer imports
     // them one at a time, so the picked list never becomes a list of open PDFs.
-    val importPdfLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+    val importPdfLauncher = rememberInAppFilePickerLauncher(editor, allowMultiple = true) { uris ->
         fun stemOf(u: android.net.Uri) = com.xnotes.core.util.Paths.stem(displayNameOf(resolver, u) ?: "Document")
         when {
             uris.isEmpty() -> Unit
@@ -470,9 +504,7 @@ private fun EditorScreen(
     // A PDF "Save as" destination. The note is already rendered into [pendingExportTemp]
     // (off-thread, behind the progress dialog), so the picker just chooses where to copy it —
     // shared by the open-note export, the explorer-file export, and side-panel page saves.
-    val savePdfLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/pdf"),
-    ) { uri ->
+    val savePdfLauncher = rememberInAppSaveFileLauncher(editor, "application/pdf") { uri ->
         val temp = pendingExportTemp; pendingExportTemp = null
         if (temp != null) {
             if (uri != null) {
@@ -502,13 +534,11 @@ private fun EditorScreen(
             }?.let { editor.message = it }
         }
     }
-    val exportPdfLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { exportPicked(it) }
-    val exportZipLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { exportPicked(it) }
+    val exportPdfLauncher = rememberInAppSaveFileLauncher(editor, "application/pdf") { exportPicked(it) }
+    val exportZipLauncher = rememberInAppSaveFileLauncher(editor, "application/zip") { exportPicked(it) }
 
     // Save a copy of an explorer file (a note or a canvas) elsewhere.
-    val saveCopyLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/octet-stream"),
-    ) { uri ->
+    val saveCopyLauncher = rememberInAppSaveFileLauncher(editor, "application/octet-stream") { uri ->
         val src = pendingSaveCopyUri; pendingSaveCopyUri = null
         if (uri != null && src != null) {
             runCatching { resolver.openOutputStream(uri)?.use { o -> editor.copyFileTo(src, o) } }
@@ -517,9 +547,7 @@ private fun EditorScreen(
     }
 
     // Save a single selected page as a PNG.
-    val savePageImageLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("image/png"),
-    ) { uri ->
+    val savePageImageLauncher = rememberInAppSaveFileLauncher(editor, "image/png") { uri ->
         val pending = pendingExportPages; pendingExportPages = null
         val index = pending?.pages?.firstOrNull()
         if (uri != null && pending != null && index != null) {
@@ -534,17 +562,13 @@ private fun EditorScreen(
     }
 
     // Save several selected pages as individual PNGs into a folder the user picks.
-    val savePagesImagesTreeLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocumentTree(),
-    ) { treeUri ->
+    val savePagesImagesTreeLauncher = rememberInAppFolderPickerLauncher(editor) { parentUri ->
         val pending = pendingExportPages; pendingExportPages = null
-        if (treeUri != null && pending != null && pending.pages.isNotEmpty()) {
+        if (parentUri != null && pending != null && pending.pages.isNotEmpty()) {
             scope.launch(kotlinx.coroutines.Dispatchers.IO) {
                 val stem = pending.editor.title
                 val saved = runCatching {
-                    val parent = android.provider.DocumentsContract.buildDocumentUriUsingTree(
-                        treeUri, android.provider.DocumentsContract.getTreeDocumentId(treeUri),
-                    )
+                    val parent = parentUri
                     var n = 0
                     for (index in pending.pages) {
                         val png = pending.editor.pageImagePng(index) ?: continue
@@ -560,7 +584,8 @@ private fun EditorScreen(
         }
     }
 
-    val insertImageLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    val insertImageLauncher = rememberInAppFilePickerLauncher(editor) { uris ->
+        val uri = uris.firstOrNull()
         val pending = pendingInsert; pendingInsert = null
         if (uri != null && pending != null) {
             runCatching {
@@ -610,36 +635,39 @@ private fun EditorScreen(
 
     // A recording saved out of the note: its file copied as it is, off the main thread.
     var pendingSaveAudio by remember { mutableStateOf<Pair<Editor, com.xnotes.core.model.AudioItem>?>(null) }
-    val saveAudioLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+    val saveAudioLauncher = rememberInAppSaveFileLauncher(editor, "application/octet-stream") { uri ->
         val pending = pendingSaveAudio
         pendingSaveAudio = null
-        if (uri == null || pending == null) return@rememberLauncherForActivityResult
-        val (pane, item) = pending
-        val file = item.audio.file
-        scope.launch {
-            val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                runCatching { resolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out) } } != null }.getOrDefault(false)
+        if (uri != null && pending != null) {
+            val (pane, item) = pending
+            val file = item.audio.file
+            scope.launch {
+                val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching { resolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out) } } != null }.getOrDefault(false)
+                }
+                pane.say(context.getString(if (ok) R.string.audio_saved else R.string.err_save_audio))
             }
-            pane.say(context.getString(if (ok) R.string.audio_saved else R.string.err_save_audio))
         }
     }
 
     // An audio file to attach, for the pane that asked; the editor copies it off the main thread.
     var pendingAudioPane by remember { mutableStateOf<Editor?>(null) }
-    val attachAudioLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    val attachAudioLauncher = rememberInAppFilePickerLauncher(editor) { uris ->
         val pane = pendingAudioPane
         pendingAudioPane = null
+        val uri = uris.firstOrNull()
         if (uri != null && pane != null) pane.attachAudio(uri)
     }
 
     // A PDF picked from a page's menu in the side panel; its pages go in right after that page.
-    val insertPdfLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    val insertPdfLauncher = rememberInAppFilePickerLauncher(editor) { uris ->
         val pending = pendingPdfInsert; pendingPdfInsert = null
+        val uri = uris.firstOrNull()
         if (uri != null && pending != null) scope.launch { pending.editor.insertPdfAfter(pending.after, uri.toString()) }
     }
 
     // Images picked for the sticker library (multi-select), stored on disk by the editor.
-    val addStickersLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+    val addStickersLauncher = rememberInAppFilePickerLauncher(editor, allowMultiple = true) { uris ->
         uris.forEach { uri ->
             runCatching { resolver.openInputStream(uri)?.use { s -> editor.addSticker(s.readBytes()) } }
                 .onFailure { editor.message = context.getString(R.string.err_read_image) }
@@ -647,7 +675,8 @@ private fun EditorScreen(
     }
 
     // A user Helix code theme (.toml), parsed + stored by the editor.
-    val importCodeThemeLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    val importCodeThemeLauncher = rememberInAppFilePickerLauncher(editor) { uris ->
+        val uri = uris.firstOrNull()
         if (uri != null) {
             runCatching { resolver.openInputStream(uri)?.use { it.readBytes() } }
                 .getOrNull()
@@ -657,31 +686,24 @@ private fun EditorScreen(
     }
 
     // A user page template (.xtemplate, plain or packaged), checked and stored in the template library.
-    val importTemplateLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) editor.importTemplate(uri)
+    val importTemplateLauncher = rememberInAppFilePickerLauncher(editor) { uris ->
+        uris.firstOrNull()?.let(editor::importTemplate)
     }
 
     // A picture made into a one-image cover or page template, whichever the New note screen asked for.
     var pendingTemplateKind by remember { mutableStateOf(com.xnotes.core.template.TemplateKind.PAGE) }
-    val templateFromImageLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) editor.templateFromImage(uri, pendingTemplateKind)
+    val templateFromImageLauncher = rememberInAppFilePickerLauncher(editor) { uris ->
+        uris.firstOrNull()?.let { editor.templateFromImage(it, pendingTemplateKind) }
     }
 
     // A user font (.ttf/.otf), stored + registered by the editor.
-    val importFontLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    val importFontLauncher = rememberInAppFilePickerLauncher(editor) { uris ->
+        val uri = uris.firstOrNull()
         if (uri != null) {
             runCatching { resolver.openInputStream(uri)?.use { it.readBytes() } }
                 .getOrNull()
                 ?.let { editor.importFont(it, displayNameOf(resolver, uri)) }
                 ?: run { editor.message = context.getString(R.string.err_read_file) }
-        }
-    }
-
-    // Grant a folder for the in-app explorer (a one-time system folder picker).
-    val pickRootLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        uri?.let {
-            runCatching { resolver.takePersistableUriPermission(it, rwFlags) }
-            editor.updateBrowseRoot(it.toString())
         }
     }
 
@@ -721,18 +743,19 @@ private fun EditorScreen(
     }
 
     // A settings backup written where the user picks, or read and held for the go-ahead to apply it.
-    val exportSettingsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                runCatching { resolver.openOutputStream(uri, "wt")?.use { editor.exportSettings(it) } != null }.getOrDefault(false)
+    val exportSettingsLauncher = rememberInAppSaveFileLauncher(editor, "application/zip") { uri ->
+        if (uri != null) {
+            scope.launch {
+                val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching { resolver.openOutputStream(uri, "wt")?.use { editor.exportSettings(it) } != null }.getOrDefault(false)
+                }
+                editor.message = context.getString(if (ok) R.string.settings_exported else R.string.err_export_settings)
             }
-            editor.message = context.getString(if (ok) R.string.settings_exported else R.string.err_export_settings)
         }
     }
     var pendingBackup by remember { mutableStateOf<Editor.SettingsBackup?>(null) }
-    val importSettingsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
+    val importSettingsLauncher = rememberInAppFilePickerLauncher(editor) { uris ->
+        val uri = uris.firstOrNull() ?: return@rememberInAppFilePickerLauncher
         scope.launch {
             val backup = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 runCatching { resolver.openInputStream(uri)?.use { editor.readSettingsBackup(it) } }.getOrNull()
@@ -741,41 +764,41 @@ private fun EditorScreen(
         }
     }
 
-    // A photo the camera app is taking, into a cache file handed to it, for the pane that asked.
-    var pendingPhoto by remember { mutableStateOf<Pair<Editor, java.io.File>?>(null) }
-    val takePhotoLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
-        val (pane, file) = pendingPhoto ?: return@rememberLauncherForActivityResult
-        pendingPhoto = null
+    // A photo captured by the app's own Camera2 screen, returned as a temporary cache file.
+    var pendingPhotoPane by remember { mutableStateOf<Editor?>(null) }
+    val takePhotoLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val pane = pendingPhotoPane
+        pendingPhotoPane = null
+        val path = result.data?.getStringExtra(CameraCaptureActivity.EXTRA_PHOTO_PATH)
+        if (result.resultCode != android.app.Activity.RESULT_OK || pane == null || path.isNullOrBlank()) return@rememberLauncherForActivityResult
+        val photo = java.io.File(path)
         scope.launch {
             val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                (if (taken) runCatching { file.readBytes() }.getOrNull() else null).also { file.delete() }
+                runCatching { photo.readBytes() }.getOrNull().also { photo.delete() }
             }
-            if (bytes == null || bytes.isEmpty()) return@launch
+            if (bytes == null || bytes.isEmpty()) {
+                pane.message = context.getString(R.string.err_camera_capture)
+                return@launch
+            }
             if (pane.canvasOpen) pane.infinite.insertImage(bytes) else pane.insertImageAt(bytes, null)
         }
     }
 
     fun takePhoto(pane: Editor) {
-        val file = runCatching {
-            val dir = java.io.File(context.cacheDir, "camera").apply { mkdirs() }
-            java.io.File(dir, "photo-${System.currentTimeMillis()}.jpg")
-        }.getOrNull() ?: return
-        val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-        pendingPhoto = pane to file
+        pendingPhotoPane = pane
         try {
-            takePhotoLauncher.launch(uri)
+            takePhotoLauncher.launch(Intent(context, CameraCaptureActivity::class.java))
         } catch (_: android.content.ActivityNotFoundException) {
-            pendingPhoto = null
-            pane.message = context.getString(R.string.err_no_camera)
+            pendingPhotoPane = null
+            pane.message = context.getString(R.string.err_camera_unavailable)
         }
     }
 
     // An image picked for the infinite canvas: read the bytes and hand them straight over.
-    val insertCanvasImageLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument(),
-    ) { uri ->
+    val insertCanvasImageLauncher = rememberInAppFilePickerLauncher(editor) { uris ->
+        val uri = uris.firstOrNull()
         val pending = pendingCanvasInsert; pendingCanvasInsert = null
-        if (uri == null || pending == null) return@rememberLauncherForActivityResult
+        if (uri == null || pending == null) return@rememberInAppFilePickerLauncher
         scope.launch {
             val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 runCatching { resolver.openInputStream(uri)?.use { input -> input.readBytes() } }.getOrNull()
@@ -1026,12 +1049,12 @@ private fun EditorScreen(
             onReady = { temp -> pendingExportTemp = temp; savePdfLauncher.launch("${from.title}.pdf") })
     }
 
-    // One page -> a single PNG (CreateDocument); several -> a folder the user picks (one PNG per page).
+    // One page -> a single PNG in the in-app save browser; several -> a folder in the in-app folder browser.
     fun savePagesAsImages(from: Editor, pages: List<Int>) {
         if (pages.isEmpty()) return
         pendingExportPages = PendingPages(from, pages)
         if (pages.size == 1) savePageImageLauncher.launch("%s-p%02d.png".format(from.title, pages[0] + 1))
-        else savePagesImagesTreeLauncher.launch(null)
+        else savePagesImagesTreeLauncher.launch()
     }
 
     // Every shortcut acts on the focused pane, so the same KeyActions serve both of them.
@@ -1113,7 +1136,10 @@ private fun EditorScreen(
                 onBackup = backup,
                 onImportPdf = { importPdfLauncher.launch(arrayOf("application/pdf")) },
                 onOpenFile = { uri -> openTreeFile(uri) },
-                onPickRoot = { pickRootLauncher.launch(null) },
+                onPickRoot = {
+                    if (editor.browseRoot == null && !externalFolderGrantUsed) initialFolderGrantLauncher.launch(null)
+                    else editor.useInternalStorage()
+                },
                 // A PDF is shared as the file it is; only a note or a canvas has a second form to offer.
                 onShareFile = { uri ->
                     if (kindOf(uri) == com.xnotes.core.util.DocumentKind.PDF) {
@@ -1150,6 +1176,7 @@ private fun EditorScreen(
                     pendingTemplateKind = kind
                     templateFromImageLauncher.launch(arrayOf("image/*"))
                 },
+                onBrowserFullscreenChanged = onBrowserFullscreenChanged,
             )
 
             // TOP LAYER: the open panes (toolbar + canvas each), pushed over backstage. Back acts on
@@ -1168,6 +1195,61 @@ private fun EditorScreen(
             }
 
             var splitPickerPane by remember { mutableStateOf<Editor?>(null) }
+            var aiSheetOpen by remember { mutableStateOf(false) }
+            var aiHistoryMode by remember { mutableStateOf(false) }
+            var aiRequest by remember { mutableStateOf<com.xnotes.ui.AiRequest?>(null) }
+            var aiCropFrame by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+
+            val openAiWithText: (String) -> Unit = { text ->
+                aiHistoryMode = false
+                aiRequest = com.xnotes.ui.AiRequest(text = text)
+                aiSheetOpen = true
+            }
+            SideEffect {
+                editor.onAskAiText = openAiWithText
+                editor.secondary?.onAskAiText = openAiWithText
+            }
+            DisposableEffect(editor) {
+                onDispose {
+                    editor.onAskAiText = null
+                    editor.secondary?.onAskAiText = null
+                }
+            }
+            DisposableEffect(editor.secondary) {
+                val secondaryPane = editor.secondary
+                onDispose { secondaryPane?.onAskAiText = null }
+            }
+
+            fun captureFrameForAi() {
+                val activity = context as? android.app.Activity ?: return
+                val window = activity.window ?: return
+                val decor = window.decorView
+                if (decor.width <= 0 || decor.height <= 0) return
+                val bitmap = android.graphics.Bitmap.createBitmap(
+                    decor.width,
+                    decor.height,
+                    android.graphics.Bitmap.Config.ARGB_8888,
+                )
+                fun fallbackDraw() {
+                    runCatching {
+                        decor.draw(android.graphics.Canvas(bitmap))
+                        aiCropFrame = bitmap
+                    }.onFailure { bitmap.recycle() }
+                }
+                val started = runCatching {
+                    android.view.PixelCopy.request(
+                        window,
+                        bitmap,
+                        { result ->
+                            if (result == android.view.PixelCopy.SUCCESS) aiCropFrame = bitmap
+                            else fallbackDraw()
+                        },
+                        android.os.Handler(android.os.Looper.getMainLooper()),
+                    )
+                }.isSuccess
+                if (!started) fallbackDraw()
+            }
+
             val actions = PaneActions(
                 fullscreen = fullscreen,
                 onToggleFullscreen = onToggleFullscreen,
@@ -1181,6 +1263,12 @@ private fun EditorScreen(
                     else guarded(pane) { tabs.tabIn(pane)?.let { tabs.close(listOf(it.id)) } }
                 },
                 onOpenSplitPicker = { pane -> splitPickerPane = pane },
+                onAskAiCrop = { captureFrameForAi() },
+                onOpenAiHistory = {
+                    aiHistoryMode = true
+                    aiRequest = null
+                    aiSheetOpen = true
+                },
                 onInsertImage = { pane, at ->
                     pendingInsert = PendingInsert(pane, at)
                     insertImageLauncher.launch(arrayOf("image/*"))
@@ -1294,6 +1382,30 @@ private fun EditorScreen(
                                 }
                             },
                             onDismiss = { splitPickerPane = null },
+                        )
+                    }
+                    aiCropFrame?.let { frame ->
+                        com.xnotes.ui.AiCropOverlay(
+                            frame = frame,
+                            onConfirm = { cropped ->
+                                aiCropFrame = null
+                                if (!frame.isRecycled) frame.recycle()
+                                aiHistoryMode = false
+                                aiRequest = com.xnotes.ui.AiRequest(image = cropped)
+                                aiSheetOpen = true
+                            },
+                            onCancel = {
+                                aiCropFrame = null
+                                if (!frame.isRecycled) frame.recycle()
+                            },
+                        )
+                    }
+                    if (aiSheetOpen) {
+                        com.xnotes.ui.AiAssistantSheet(
+                            editor = editor,
+                            request = aiRequest,
+                            showHistoryInitially = aiHistoryMode,
+                            onDismiss = { aiSheetOpen = false },
                         )
                     }
                 }
@@ -1526,6 +1638,10 @@ private class PaneActions(
     val onClosePane: (Editor) -> Unit,
     /** Open the note picker to launch a second note side-by-side in split screen. */
     val onOpenSplitPicker: (Editor) -> Unit,
+    /** Capture the current app view for a user-selected question crop. */
+    val onAskAiCrop: () -> Unit,
+    /** Open locally saved assistant conversations. */
+    val onOpenAiHistory: () -> Unit,
     val onInsertImage: (Editor, com.xnotes.core.geometry.Pt?) -> Unit,
     val onInsertCanvasImage: (Editor, com.xnotes.core.geometry.Pt?) -> Unit,
     /** Take a photo with the camera app and place it like an inserted picture, on the canvas when [Editor.canvasOpen]. */
@@ -1714,6 +1830,8 @@ private fun PaneBar(editor: Editor, actions: PaneActions, closable: Boolean) {
                 onInsertImage = { actions.onInsertCanvasImage(editor, null) },
                 onClosePane = onClose,
                 onOpenSplitPicker = { actions.onOpenSplitPicker(editor) },
+                onAskAiCrop = actions.onAskAiCrop,
+                onOpenAiHistory = actions.onOpenAiHistory,
                 onInsertAudio = { actions.onInsertAudio(editor) },
                 onRecordAudio = { actions.onRecordAudio(editor) },
                 onTakePhoto = { actions.onTakePhoto(editor) },
@@ -1731,6 +1849,8 @@ private fun PaneBar(editor: Editor, actions: PaneActions, closable: Boolean) {
                 onAddStickers = actions.onAddStickers,
                 onClosePane = onClose,
                 onOpenSplitPicker = { actions.onOpenSplitPicker(editor) },
+                onAskAiCrop = actions.onAskAiCrop,
+                onOpenAiHistory = actions.onOpenAiHistory,
                 onImportTemplate = actions.onImportTemplate,
                 onInsertAudio = { actions.onInsertAudio(editor) },
                 onRecordAudio = { actions.onRecordAudio(editor) },

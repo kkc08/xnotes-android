@@ -135,7 +135,7 @@ class InfiniteEditor(context: Context) : ToolPopupHost, SelectionMenuHost, LongP
         devicePxPerDp = { devicePxPerDp },
         onMinimapPress = { vx, vy -> minimapTap(vx, vy) },
         onContextMenu = { vp, content, locked -> contextMenu = ContextMenuTarget(vp.x, vp.y, content, locked) },
-        hasPasteContent = { hasClipboardItems || clipboardHasImage },
+        hasPasteContent = { hasClipboardItems || clipboardHasImage || hasSavedCutImages },
         onToolChanged = { adoptTool(it) },
         onDoubleTap = { vp, toolType, selectedBefore -> onDoubleTap(vp, toolType, selectedBefore) },
         isEditingText = { editingLabel != null },
@@ -306,6 +306,7 @@ class InfiniteEditor(context: Context) : ToolPopupHost, SelectionMenuHost, LongP
     }
 
     init {
+        com.xnotes.platform.ImageCutBoard.load(appContext)
         view.input = { interaction.onTouch(it) }
         view.genericMotion = { interaction.onGenericMotion(it) }
         view.hover = { interaction.onHover(it) }
@@ -545,6 +546,7 @@ class InfiniteEditor(context: Context) : ToolPopupHost, SelectionMenuHost, LongP
 
     override fun cutSelection() {
         if (selection.isEmpty) return
+        com.xnotes.platform.ImageCutBoard.recordCut(appContext, selection.items.filterIsInstance<ImageItem>())
         copyToClipboard(cut = true)
         deleteSelection() // also runs the select tool's switch-back, once
     }
@@ -628,6 +630,9 @@ class InfiniteEditor(context: Context) : ToolPopupHost, SelectionMenuHost, LongP
     override val clipboardHasImage: Boolean
         get() = com.xnotes.platform.SystemClipboard.hasImage(appContext)
 
+    override val hasSavedCutImages: Boolean
+        get() = com.xnotes.platform.ImageCutBoard.isLoading || com.xnotes.platform.ImageCutBoard.entries.isNotEmpty()
+
     override fun dismissContextMenu() {
         contextMenu = null
     }
@@ -639,6 +644,13 @@ class InfiniteEditor(context: Context) : ToolPopupHost, SelectionMenuHost, LongP
     override fun pasteClipboardImageAt(content: Pt) {
         kotlin.concurrent.thread(name = "xnotes-clip-read", isDaemon = true) {
             val bytes = com.xnotes.platform.SystemClipboard.imageBytes(appContext) ?: return@thread
+            mainHandler.post { insertImage(bytes, content) }
+        }
+    }
+
+    override fun pasteSavedCutImageAt(id: String, content: Pt) {
+        kotlin.concurrent.thread(name = "xnotes-cut-image-read", isDaemon = true) {
+            val bytes = com.xnotes.platform.ImageCutBoard.readBytes(appContext, id) ?: return@thread
             mainHandler.post { insertImage(bytes, content) }
         }
     }
