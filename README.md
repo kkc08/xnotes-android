@@ -3,6 +3,13 @@
 </p>
 
 <p align="center">
+  <b>Fork build:</b> shipped as <code>com.zui.notes</code> (label <i>Notepad</i>) — see
+  <a href="https://github.com/kkc08/xnotes-android/releases/latest">Releases</a>.
+  Lineage and feature provenance are documented in
+  <a href="docs/merge-notes.md"><code>docs/merge-notes.md</code></a>.
+</p>
+
+<p align="center">
   <a href="https://github.com/shardulvs/xnotes-android/releases/latest"><img src="https://img.shields.io/github/v/release/shardulvs/xnotes-android?style=flat-square&label=release&color=blue" alt="Release" /></a>
   <a href="https://f-droid.org/en/packages/com.xnotes"><img src="https://img.shields.io/f-droid/v/com.xnotes?style=flat-square" alt="F-Droid" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-orange?style=flat-square" alt="License" /></a>

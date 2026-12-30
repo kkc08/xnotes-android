@@ -75,3 +75,29 @@ Replaced with upstream head (`7105272`), which is v0.9.15 + v0.9.16 AI work:
 
 Output: `app/build/outputs/apk/release/app-release.apk` — universal, `arm64-v8a` +
 `armeabi-v7a`, package `com.zui.notes`, label `Notepad`.
+
+## Build verification
+
+| Field | Value |
+| --- | --- |
+| Run | [`52711704966`](https://github.com/kkc08/xnotes-android/actions/runs/52711704966) — `completed / success` |
+| Workflow | `.github/workflows/android-release.yml` (single app, single job) |
+| Unit tests | `:app:testDebugUnitTest` + `:feature-hourly:testDebugUnitTest` — green |
+| Release build | `:app:assembleRelease -PusePublicSigning=true` — green (R8 + native CMake) |
+| Artifact | `Notepad-2.1.0-com.zui.notes.apk` — 33 781 294 B (32.2 MB) |
+
+`tools/verify-apk.sh` output for the shipped APK:
+
+```
+VERIFIED Notepad-2.1.0-com.zui.notes.apk | 32.2 MB (33781294 B) | pkg=com.zui.notes |
+v=2.1.0 (90) | label=Notepad | sdk=26..36 | abis=arm64-v8a,armeabi-v7a |
+signed(v2+v3 sha256=4297ebd20ea9...) | elf=OK(3 64-bit .so >=16KB) | prof=yes | zipalign=ok
+```
+
+The certificate fingerprint is the same public dev key as the earlier
+`com.zui.notes` builds, so this APK installs **over** them without uninstalling.
+
+### Superseded
+
+`v2.0.0` (24 APKs, three package ids, missing the Zenith/Hourly/PW/download work) has
+been withdrawn. `v2.1.0` is the only supported build.
