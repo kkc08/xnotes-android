@@ -101,3 +101,31 @@ The certificate fingerprint is the same public dev key as the earlier
 
 `v2.0.0` (24 APKs, three package ids, missing the Zenith/Hourly/PW/download work) has
 been withdrawn. `v2.1.0` is the only supported build.
+
+## v2.1.1 — every feature from both repositories
+
+`v2.1.0` still had three panels that could not be opened: `ExamSidePane`, `MockExamPane`
+and `SpotifyPane` existed as code but nothing constructed their sessions and
+`BackstageView` had no entry for them. They are now wired, and the remaining Nitepad
+work is merged in.
+
+| Feature | Source | Status in v2.1.1 |
+| --- | --- | --- |
+| Zenith planner | original app | present, sidebar + rail entry |
+| Hourly Calendar (default landing screen) | original app | present, `EditorActivity.kt` default view |
+| PW tab + `PwWebDownloadHook`/`PwVideoPlayerHook` | original app | present in the importer (`GITHUB, WEB, PW, VIDEO_PLAYER, DOWNLOADS`) |
+| Background downloads / import manager | original app | present (`BackgroundDownloadManager`, 1545 lines) |
+| NewPipe video player, DASH/HLS parsers | original app | present |
+| AI: web search, image clipboard, process timeline, edit & resubmit, background persistence | xnotes-modified head | present |
+| ExamSIDE | Nitepad | **newly wired** — sidebar/rail entry, `ExamSidePane` |
+| Mock tests | Nitepad | **newly wired** — sidebar/rail entry, exam pauses when you leave it |
+| Spotify pane | Nitepad | **newly wired** — sidebar/rail entry, playback survives view changes |
+| Set as default notes app (Android 14 role) | Nitepad | present in Preferences |
+| Link detection while typing, Open link, Quick Search on selection | Nitepad | present on the flow, PDF and canvas selection bars |
+| Glass shadow fix | Nitepad | present |
+| Study Tube tab | — | intentionally absent |
+
+Build: run [`52718363167`](https://github.com/kkc08/xnotes-android/actions/runs/52718363167) —
+tests, release build and APK verification all green; `Notepad-2.1.1-com.zui.notes.apk`
+(34 137 066 B, package `com.zui.notes`, label Notepad, 2.1.1/91, signed v2+v3 with the
+same public dev key).
