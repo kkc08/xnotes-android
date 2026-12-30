@@ -191,7 +191,7 @@ class SpotifyUrlTest {
             SpotifyUrl.notificationText("YouTube Music", "YouTube Music", "Playing in background", "Nitepad · YouTube Music"),
         )
         assertEquals(
-            "Nightcall - Kavinsky - YouTube Music" to "Playing in background",
+            "Nightcall - Kavinsky - YouTube Music" to "Nitepad · YouTube Music",
             SpotifyUrl.notificationText(
                 "Nightcall - Kavinsky - YouTube Music",
                 "YouTube Music",
