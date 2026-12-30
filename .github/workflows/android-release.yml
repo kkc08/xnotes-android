@@ -61,7 +61,7 @@ jobs:
         run: |
           chmod +x gradlew tools/verify-apk.sh
 
-      - name: JVM unit tests (app + feature-hourly: Zenith/Hourly Calendar policy)
+      - name: JVM unit tests — app plus the Zenith/Hourly Calendar policy module
         run: |
           set -o pipefail
           if ! ./gradlew :app:testDebugUnitTest :feature-hourly:testDebugUnitTest --no-daemon --console=plain \
