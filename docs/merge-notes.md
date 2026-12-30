@@ -244,3 +244,9 @@ What this build changes, mapped to `docs/google-signin-100-reasons.md`:
 Not code-fixable, by their nature: the 👤 items (WebView version, VPN/IP, account policy, Advanced
 Protection, passkey-only 2FA) and the 🔒 items (BotGuard, Google's embedded-browser policy, no cookie
 transfer from Chrome/Custom Tabs).
+
+Build: run [`52739391241`](https://github.com/kkc08/xnotes-android/actions/runs/52739391241) —
+unit tests, release build and APK verification green; `Notepad-2.1.4-com.zui.notes.apk`
+(34 139 082 B, package `com.zui.notes`, 2.1.4/94, signed v2+v3 with the same public dev key,
+`zipalign=ok`). One compile fix was needed en route: `UserAgentMetadata.BrandVersion.Builder`
+exposes `setMajorVersion`, not `setVersion`.
