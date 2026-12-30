@@ -1,14 +1,19 @@
 package com.xnotes.core.pdf
 
 import com.xnotes.core.FakeTextMeasurer
+import com.xnotes.core.geometry.Pt
 import com.xnotes.core.text.CharStyle
 import com.xnotes.core.text.FlowLayout
 import com.xnotes.core.text.FlowMargins
+import com.xnotes.core.text.FlowPos
+import com.xnotes.core.text.FlowRange
 import com.xnotes.core.text.PageBox
 import com.xnotes.core.text.Paragraph
 import com.xnotes.core.text.Run
 import com.xnotes.core.text.TextFlow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -70,5 +75,34 @@ class FlowLinksTest {
         assertEquals(listOf(uri, "https://z.org"), links.map { it.uri })
         assertEquals(4, links[0].start)
         assertEquals(18, links[0].end)
+    }
+
+    @Test
+    fun resolvesBareAndExplicitLinksAtCaretRangeAndPoint() {
+        val flow = TextFlow().apply {
+            margins = FlowMargins(0.0, 0.0, 0.0, 0.0)
+            paragraphs.add(Paragraph(mutableListOf(Run("open ig.me "), Run("insta", CharStyle(link = "https://instagram.com")))))
+            paragraphs.add(Paragraph(mutableListOf(Run("ig.me")), codeLang = "kotlin"))
+        }
+        assertNull(FlowLinks.atOffset(flow, FlowPos(0, 4)))
+        val bare = FlowLinks.atOffset(flow, FlowPos(0, 10))!!
+        assertEquals("https://ig.me", bare.uri)
+        assertFalse(bare.explicit)
+        assertEquals(5, bare.start)
+        assertEquals(10, bare.end)
+
+        val explicit = FlowLinks.atOffset(flow, FlowPos(0, 11))!!
+        assertEquals("https://instagram.com", explicit.uri)
+        assertTrue(explicit.explicit)
+
+        assertNull(FlowLinks.atOffset(flow, FlowPos(1, 2)))
+        assertNull(FlowLinks.inRange(flow, FlowRange(FlowPos(0, 0), FlowPos(0, 4))))
+        assertEquals("https://ig.me", FlowLinks.inRange(flow, FlowRange(FlowPos(0, 3), FlowPos(0, 7)))?.uri)
+
+        val frame = FlowLayout(FakeTextMeasurer()).layout(flow, listOf(PageBox(400.0, 400.0)), 150)
+        val line = frame.lines[0].second
+        val midY = (line.top + line.bottom) / 2.0
+        assertEquals("https://ig.me", FlowLinks.atPoint(flow, frame, 0, Pt(7 * 7.2, midY), 2.0))
+        assertNull(FlowLinks.atPoint(flow, frame, 0, Pt(2.0, midY), 1.0))
     }
 }

@@ -412,6 +412,22 @@ private fun EditorScreen(
     // Backstage is the root of the stack; the editor is pushed on top only when a note is open
     // (editor.noteOpen). Every launch starts on backstage.
     var backstageView by remember { mutableStateOf(if (openZenithRevisionRequest > 0) com.xnotes.ui.BackstageView.ZENITH else com.xnotes.ui.BackstageView.HOURLY_CALENDAR) }
+    // ExamSIDE, Spotify and mock tests share one session each for the whole activity, so switching
+    // Backstage views (or opening a note over them) never reloads the page or stops playback.
+    val examSideSession = remember(context) { com.xnotes.ui.ExamSideSession(context) }
+    DisposableEffect(examSideSession) { onDispose { examSideSession.destroy() } }
+    val spotifySession = remember(context) { com.xnotes.ui.SpotifySession(context) }
+    DisposableEffect(spotifySession) { onDispose { spotifySession.destroy() } }
+    val mockExamSession = remember(context) { com.xnotes.ui.mock.MockExamSession(context) }
+    DisposableEffect(mockExamSession) { onDispose { mockExamSession.destroy() } }
+    val sessionLifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(mockExamSession, sessionLifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_PAUSE) mockExamSession.onAppPause()
+        }
+        sessionLifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { sessionLifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     LaunchedEffect(openZenithRevisionRequest) {
         if (openZenithRevisionRequest > 0) backstageView = com.xnotes.ui.BackstageView.ZENITH
     }
@@ -1177,6 +1193,9 @@ private fun EditorScreen(
                     templateFromImageLauncher.launch(arrayOf("image/*"))
                 },
                 onBrowserFullscreenChanged = onBrowserFullscreenChanged,
+                examSide = examSideSession,
+                spotify = spotifySession,
+                mockExam = mockExamSession,
             )
 
             // TOP LAYER: the open panes (toolbar + canvas each), pushed over backstage. Back acts on

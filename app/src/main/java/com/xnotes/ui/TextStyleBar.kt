@@ -51,11 +51,23 @@ fun TextStyleBar(editor: TextEditHost) {
     val bar = editor.textBar ?: return
     val palette = LocalPalette.current
     val density = LocalDensity.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val selectedText = if (bar.editing) editor.selectedEditingText else null
+    val linkUrl = if (bar.editing) {
+        editor.activeEditingLink ?: selectedText?.let { com.xnotes.core.pdf.LinkFinder.find(it).firstOrNull()?.uri }
+    } else {
+        null
+    }
 
     // The bar wraps its content so a long font name never clips the trailing controls;
     // its width is known only after layout, so centre by an estimate then the measured value.
     var measuredWidthPx by remember { mutableStateOf<Float?>(null) }
-    val estWidth = if (bar.editing) 240.dp else 196.dp
+    val estWidth = when {
+        bar.editing && selectedText != null && linkUrl != null -> 330.dp
+        bar.editing && (selectedText != null || linkUrl != null) -> 285.dp
+        bar.editing -> 240.dp
+        else -> 196.dp
+    }
     val barHeightPx = with(density) { 44.dp.toPx() }
     val barWidthPx = measuredWidthPx ?: with(density) { estWidth.toPx() }
     val gapPx = with(density) { 8.dp.toPx() }
@@ -93,6 +105,48 @@ fun TextStyleBar(editor: TextEditHost) {
                 size = bar.pointSize,
                 onDelta = { editor.setTextPointSize(bar.pointSize + it) },
             )
+            if (linkUrl != null) {
+                Box(
+                    Modifier.width(1.dp).fillMaxHeight().padding(vertical = 8.dp)
+                        .background(palette.border.toComposeColor()),
+                )
+                Tooltip(stringResource(R.string.open_link)) {
+                    Box(
+                        modifier = Modifier.size(44.dp).clickable {
+                            com.xnotes.platform.openExternalLink(context, linkUrl)
+                        },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            XnotesIcons.externalLink,
+                            contentDescription = stringResource(R.string.open_link),
+                            tint = palette.accent.toComposeColor(),
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+            }
+            if (selectedText != null) {
+                Box(
+                    Modifier.width(1.dp).fillMaxHeight().padding(vertical = 8.dp)
+                        .background(palette.border.toComposeColor()),
+                )
+                Tooltip(stringResource(R.string.quick_search)) {
+                    Box(
+                        modifier = Modifier.size(44.dp).clickable {
+                            com.xnotes.platform.openQuickWebSearch(context, selectedText)
+                        },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            XnotesIcons.search,
+                            contentDescription = stringResource(R.string.quick_search),
+                            tint = palette.text.toComposeColor(),
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+            }
             // A commit (✓) button so an edit can be finished without tapping off the box.
             if (bar.editing) {
                 Box(

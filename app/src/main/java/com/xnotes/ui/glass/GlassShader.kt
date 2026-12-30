@@ -81,7 +81,10 @@ internal class GlassUniforms(
 )
 
 @RequiresApi(33)
-internal fun glassShader(u: GlassUniforms): RuntimeShader = RuntimeShader(GLASS_AGSL).apply {
+internal fun newGlassShader(): RuntimeShader = RuntimeShader(GLASS_AGSL)
+
+@RequiresApi(33)
+internal fun glassShader(u: GlassUniforms, target: RuntimeShader = RuntimeShader(GLASS_AGSL)): RuntimeShader = target.apply {
     setFloatUniform("box", u.left, u.top, u.right, u.bottom)
     setFloatUniform("radius", u.radius)
     setFloatUniform("bezel", u.bezel)

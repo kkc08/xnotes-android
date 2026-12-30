@@ -503,11 +503,11 @@ class SettingsTest {
         }
     }
 
-    @Test fun materialDefaultsUseSystemWithBubblegumReady() {
+    @Test fun materialDefaultsUseSystemWithNitepadReady() {
         val defaults = Preferences.fromJson(JSONObject())
         assertEquals(MaterialColourMode.SYSTEM, defaults.materialMode)
-        assertEquals(Rgba(255, 107, 154), defaults.materialAccent)
-        assertEquals(Rgba(122, 92, 255), defaults.materialSurface)
+        assertEquals(Rgba(74, 232, 168), defaults.materialAccent)
+        assertEquals(Rgba(108, 99, 255), defaults.materialSurface)
         val keys = listOf("material_mode", "material_seed", "material_single_seed", "material_dual_seed", "material_surface_seed", "material_surface_auto")
         for (key in keys) assertFalse(key, defaults.toJson().has(key))
     }

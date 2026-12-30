@@ -89,6 +89,8 @@ class MarkdownParserTest {
         assertEquals(null, parse("[up](#setup)")[0].runs.single().style.link)
         assertEquals(null, parse("[file](docs/a.md)")[0].runs.single().style.link)
         assertEquals("https://www.a.org", parse("[a](www.a.org)")[0].runs.single().style.link)
+        assertEquals("https://ig.me", parse("[insta](ig.me)")[0].runs.single().style.link)
+        assertEquals("https://wa.me/123", parse("[chat](wa.me/123)")[0].runs.single().style.link)
         assertEquals("mailto:x@y.z", parse("[mail](mailto:x@y.z)")[0].runs.single().style.link)
     }
 

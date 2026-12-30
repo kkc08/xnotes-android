@@ -101,6 +101,9 @@ class FlowTextController(
     /** Style for the next typed run (set by the format bar on a collapsed caret). */
     var pendingStyle: CharStyle? = null
 
+    /** True after typing text in the current session, so ending the edit can auto-link a trailing URL. */
+    private var pendingAutoLink = false
+
     /**
      * The style text typed at a position must take, when the host knows better
      * than the flow does. A formula's closing edge is both beside the equation
@@ -204,6 +207,7 @@ class FlowTextController(
     // --- session ---
 
     fun startSession(range: FlowRange) {
+        pendingAutoLink = false
         if (active) {
             selection = range
             imeSync()
@@ -222,8 +226,13 @@ class FlowTextController(
         handles.stopAutoscroll()
         draggingHandle = null
         handleFixed = null
+        val checkAutoLink = pendingAutoLink
+        pendingAutoLink = false
         if (!active) return
         flushBurst()
+        if (checkAutoLink && markdownInput && selection.collapsed) {
+            InputRules.autoLinkBefore(surface.flow, selection.end)?.takeIf { fits(it) }?.let { applyRule(it, selection.end) }
+        }
         active = false
         surface.lift(false)
         onSessionChanged(false)
@@ -398,6 +407,7 @@ class FlowTextController(
                     selection = wordRangeAt(surface.flow, hit.pos)
                     imeSync()
                     requestRender()
+                    if (!selection.collapsed) onContextMenu(viewport)
                 }
             }
             FlowHit.BeyondEnd -> {
@@ -465,6 +475,7 @@ class FlowTextController(
 
     fun placeCaret(pos: FlowPos) {
         flushBurst()
+        pendingAutoLink = false
         pendingStyle = null
         selection = FlowRange.caret(pos)
         imeSync()
@@ -473,6 +484,7 @@ class FlowTextController(
     }
 
     fun setSelection(range: FlowRange, syncIme: Boolean = true) {
+        pendingAutoLink = false
         selection = range
         if (syncIme) imeSync()
         requestRender()
@@ -480,6 +492,7 @@ class FlowTextController(
 
     fun selectAll() {
         if (surface.flow.paragraphs.isEmpty()) return
+        pendingAutoLink = false
         selection = FlowRange(FlowPos.START, surface.flow.endPos())
         imeSync()
         requestRender()
@@ -525,6 +538,7 @@ class FlowTextController(
             surface.changed(active)
             burstExtras += surface.grow()
             selection = FlowRange.caret(caret)
+            pendingAutoLink = text.isNotEmpty()
             onTyped()
             if (markdownInput) InputRules.forTyped(flow, caret, text)?.takeIf { fits(it) }?.let { return applyRule(it, caret) }
             if (slash && text == "/") {
@@ -537,16 +551,21 @@ class FlowTextController(
             return caret
         }
         flushBurst()
+        pendingAutoLink = false
+        if (markdownInput && text == "\n" && r.collapsed) {
+            InputRules.autoLinkBefore(flow, r.start)?.takeIf { fits(it) }?.let { applyRule(it, r.start) }
+        }
         // A typed paragraph break lands the caret on a fresh line with no left
         // neighbour to inherit from, so carry the typing style over as pending
-        // (commitEdit -> placeCaret clears it, hence re-armed after).
+        // (commitEdit -> placeCaret clears it, hence re-armed after), dropping any link.
         val leavingHeading = para != null && para.headingLevel > 0 && r.start.offset >= para.length
+        val insertStyle = if (text.endsWith("\n") && effStyle?.link != null) effStyle.copy(link = null) else effStyle
         val carry = if (text.endsWith("\n") && !leavingHeading) {
-            effStyle ?: FlowEditor(flow).charStyleAt(r.start)
+            (insertStyle ?: FlowEditor(flow).charStyleAt(r.start)).let { if (it.link != null) it.copy(link = null) else it }
         } else {
             null
         }
-        val (cmd, caret) = FlowEditor(flow).replaceRange(r, text, effStyle)
+        val (cmd, caret) = FlowEditor(flow).replaceRange(r, text, insertStyle)
         commitEdit(cmd, caret)
         if (carry != null && carry != CharStyle.DEFAULT) pendingStyle = carry
         return caret
@@ -573,6 +592,7 @@ class FlowTextController(
      */
     private fun applyRule(rule: InputRules.Rule, at: FlowPos): FlowPos {
         flushBurst()
+        pendingAutoLink = false
         val result = InputRules.apply(surface.flow, at, rule, highlight())
         mirrorStale = true
         commitEdit(result.command, result.caret)

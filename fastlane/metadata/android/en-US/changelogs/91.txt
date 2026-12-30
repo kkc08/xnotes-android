@@ -1,0 +1,12 @@
+Notepad 2.1.1 (com.zui.notes) — every feature from both reference repos.
+
+ExamSIDE, mock tests and the Spotify pane are now reachable: a Study group in the
+sidebar (and rail) opens each one, with shared sessions so a page or a playback
+survives switching views.
+
+New from Nitepad: Set as default notes app (Android 14+ role), link detection while
+typing with Open link, Quick Search for the selected text, and the corrected glass shadow.
+
+Everything from 2.1.0 stays: Zenith, Hourly Calendar (default screen), PW tab with its
+download hooks, GitHub PDF import, Pull from Web, background downloads, video player,
+AI with web search, image paste and the process timeline.

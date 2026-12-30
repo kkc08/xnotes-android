@@ -823,6 +823,10 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     var treeVersion by mutableStateOf(0)
         private set
 
+    fun refreshTree() {
+        treeVersion++
+    }
+
     /** Bumped on every preferences change so open panes refresh (e.g. after an .scm import). */
     var prefsVersion by mutableStateOf(0)
         private set
@@ -1124,8 +1128,8 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
                 tableMenu = null
             }
         },
-        onTextEditStart = { field -> editingField = field; refreshTextBar() },
-        onTextEditEnd = { editingField = null; refreshTextBar() },
+        onTextEditStart = { field -> selectedEditingText = null; activeEditingLink = null; editingField = field; refreshTextBar() },
+        onTextEditEnd = { selectedEditingText = null; activeEditingLink = null; editingField = null; refreshTextBar() },
         onSelectionMenu = { rect -> selectionMenu = rect },
         onScreenshotMenu = { rect -> screenshotMenu = rect },
         onContextMenu = { vp, content, locked -> contextMenu = ContextMenuTarget(vp.x, vp.y, content, locked) },
@@ -1177,6 +1181,14 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
                 val at = ctrl.selection.normalized().start
                 at.para == d.para && at.offset > d.offset
             }
+            flowLinkDismissed = flowLinkDismissed?.takeIf { d ->
+                val cur = if (ctrl.active && ctrl.selection.collapsed) {
+                    com.xnotes.core.pdf.FlowLinks.atOffset(ctrl.surface.flow, ctrl.selection.start)
+                } else {
+                    null
+                }
+                cur != null && d.first == cur.para && d.second == cur.start && d.third == cur.uri
+            }
             // Typing re-filters the menu, so any arrowed-to row stops meaning anything.
             slashSelected = -1
             emojiSelected = -1
@@ -1223,6 +1235,10 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     var flowSelTick by mutableStateOf(0)
         private set
 
+    /** Bumped on pan/zoom while a flow editing session is open so anchored link chrome tracks the text. */
+    var flowViewTick by mutableStateOf(0)
+        private set
+
     /** The text the caret is in: a text box's while one is being typed in, else the note's own. */
     private val liveFlow: com.xnotes.core.text.TextFlow get() = flowText.surface.flow
 
@@ -1267,8 +1283,8 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         ctrl.onHaptic = {
             runCatching { view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS) }
         }
-        ctrl.onSettled = { pdfTextMenu = ctrl.menuAnchor() }
-        ctrl.onCleared = { pdfTextMenu = null }
+        ctrl.onSettled = { openPdfTextMenu(ctrl.menuAnchor()) }
+        ctrl.onCleared = { clearPdfTextMenu() }
         ctrl.onMarked = { sel -> controller.configFor(Tool.MARKUP).markupMode.type?.let { markSelection(sel, it) } }
         ctrl.drawMark = { r, page, quads ->
             val cfg = controller.configFor(Tool.MARKUP)
@@ -1539,23 +1555,46 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     var pdfTextMenu by mutableStateOf<Rect?>(null)
         private set
 
+    /** First link inside the current PDF text selection (resolved once the menu settles), or null. */
+    var pdfSelectedLink by mutableStateOf<String?>(null)
+        private set
+
     /** Whether a pointer is on the canvas; the PDF text menu waits for none before it shows again. */
     private var canvasTouched = false
 
     private val showPdfTextMenu = Runnable {
-        if (!canvasTouched && pdfText.selection != null) pdfTextMenu = pdfText.menuAnchor()
+        if (!canvasTouched && pdfText.selection != null) openPdfTextMenu(pdfText.menuAnchor())
+    }
+
+    private fun openPdfTextMenu(anchor: Rect?) {
+        pdfTextMenu = anchor
+        val sel = pdfText.selection
+        if (anchor == null || sel == null) {
+            pdfSelectedLink = null
+            return
+        }
+        withPdfSelectionText { text ->
+            if (pdfText.selection == sel && pdfTextMenu != null) {
+                pdfSelectedLink = com.xnotes.core.pdf.LinkFinder.find(text).firstOrNull()?.uri
+            }
+        }
+    }
+
+    private fun clearPdfTextMenu() {
+        pdfTextMenu = null
+        pdfSelectedLink = null
     }
 
     /** Hides the PDF text menu while the view moves under it, showing it again once it settles. */
     private fun settlePdfTextMenu() {
         if (pdfText.selection == null) return
-        pdfTextMenu = null
+        clearPdfTextMenu()
         view.removeCallbacks(showPdfTextMenu)
         view.postDelayed(showPdfTextMenu, PDF_TEXT_MENU_SETTLE_MS)
     }
 
     fun dismissPdfTextMenu() {
-        pdfTextMenu = null
+        clearPdfTextMenu()
     }
 
     /**
@@ -1576,12 +1615,27 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         }
     }
 
+    /** Opens the first link inside the currently selected PDF text in its supporting app or browser. */
+    fun openPdfSelectedLink() {
+        val url = pdfSelectedLink ?: return
+        com.xnotes.platform.openExternalLink(appContext, url)
+        pdfText.clear()
+    }
+
+    /** Opens the user's default browser searching the currently selected PDF text. */
+    fun quickSearchPdfText() {
+        withPdfSelectionText { text ->
+            com.xnotes.platform.openQuickWebSearch(appContext, text)
+        }
+        pdfText.clear()
+    }
+
     /** Copies the PDF text selection, raw: the PDF's own order, line breaks and hyphens. */
     fun copyPdfText() {
         withPdfSelectionText { text ->
             val cm = appContext.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
                 as? android.content.ClipboardManager ?: return@withPdfSelectionText
-            runCatching { cm.setPrimaryClip(android.content.ClipData.newPlainText("xnotes text", text)) }
+            runCatching { cm.setPrimaryClip(android.content.ClipData.newPlainText("Nitepad text", text)) }
         }
         pdfText.clear()
     }
@@ -1792,6 +1846,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             flowInput.startSession()
         } else {
             flowContextMenu = null
+            flowLinkDismissed = null
             flowInput.endSession()
             // A session ended from outside (Escape) while a box was being typed in ends that typing too.
             if (controller.editingItem != null) controller.commitTextEdit(select = true)
@@ -1825,7 +1880,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
                 android.view.MotionEvent.ACTION_DOWN -> {
                     flowContextMenu = null
                     tableMenu = null
-                    pdfTextMenu = null
+                    clearPdfTextMenu()
                     markupMenu = null
                     canvasTouched = true
                     onCanvasPress?.invoke()
@@ -2116,7 +2171,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     fun copyScreenshotAsImage() {
         val rect = controller.screenshotRect ?: return
         val bmp = renderRegionBitmap(rect)
-        val ok = bmp != null && com.xnotes.platform.SystemClipboard.putImage(appContext, bmp, "xnotes capture")
+        val ok = bmp != null && com.xnotes.platform.SystemClipboard.putImage(appContext, bmp, "Nitepad capture")
         controller.clearScreenshot()
         controller.switchBackAfterScreenshot() // return to the previous pen, like the eraser
         message = if (ok) appContext.getString(R.string.image_copied) else appContext.getString(R.string.err_copy_image)
@@ -2227,7 +2282,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
 
     override fun copySelectionAsImage() {
         val bmp = renderSelectionBitmap()
-        val ok = bmp != null && com.xnotes.platform.SystemClipboard.putImage(appContext, bmp, "xnotes selection")
+        val ok = bmp != null && com.xnotes.platform.SystemClipboard.putImage(appContext, bmp, "Nitepad selection")
         message = appContext.getString(if (ok) R.string.image_copied else R.string.err_copy_image)
     }
 
@@ -2704,26 +2759,20 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         val page = state.document.pages.getOrNull(pageIndex) ?: return null
         // A text box lies over the note's own text, and its links are its own.
         (page.items.lastOrNull { it is TextItem && it.contains(pageLocal) } as? TextItem)?.let { box ->
-            box.content.frame.linkAt(0, Pt(pageLocal.x - box.pos.x, pageLocal.y - box.pos.y), slop)?.let { return it }
+            val c = box.content
+            val boxLocal = Pt(pageLocal.x - box.pos.x, pageLocal.y - box.pos.y)
+            c.frame.linkAt(0, boxLocal, slop)?.let { return it }
+            com.xnotes.core.pdf.FlowLinks.atPoint(c.frozen, c.frame, 0, boxLocal, slop)?.let { return it }
         }
         val pf = publishedFlow ?: return null
         val idx = pf.indexOf[page] ?: return null
-        return pf.frame.linkAt(idx, pageLocal, slop)
+        pf.frame.linkAt(idx, pageLocal, slop)?.let { return it }
+        return com.xnotes.core.pdf.FlowLinks.atPoint(state.document.flow, pf.frame, idx, pageLocal, slop)
     }
 
-    /** Open an external web/mail URL in the system handler. Restricted to safe schemes; never throws. */
+    /** Open an external web/mail URL in its supporting app or browser. Restricted to safe schemes; never throws. */
     private fun openUrl(url: String) {
-        val u = url.trim()
-        val ok = u.startsWith("http://", ignoreCase = true) ||
-            u.startsWith("https://", ignoreCase = true) ||
-            u.startsWith("mailto:", ignoreCase = true)
-        if (!ok) return
-        runCatching {
-            appContext.startActivity(
-                android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(u))
-                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
-            )
-        }
+        com.xnotes.platform.openExternalLink(appContext, url)
     }
 
     fun insertImage(bytes: ByteArray) = insertImageAt(bytes, null)
@@ -3383,6 +3432,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
 
     private fun refreshView() {
         if (editingTable != null || tableMenu != null) tableChromeTick++
+        if (flowEditingActive) flowViewTick++
         followNotePeek()
         if (!canvasTouched) settlePdfTextMenu()
         zoomPercent = (state.zoom * 100).roundToInt()
@@ -3423,11 +3473,27 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         refreshTextBar()
     }
 
+    override var selectedEditingText by mutableStateOf<String?>(null)
+        private set
+
+    override var activeEditingLink by mutableStateOf<String?>(null)
+        private set
+
+    override fun updateEditingSelection(text: String?) {
+        selectedEditingText = text
+    }
+
+    override fun updateEditingLink(uri: String?) {
+        activeEditingLink = uri
+    }
+
     override fun updateEditingText(text: String) {
         controller.updateEditingText(text)
     }
 
     override fun commitText(text: String?) {
+        selectedEditingText = null
+        activeEditingLink = null
         controller.commitTextEdit(text, select = true)
     }
 
@@ -3487,6 +3553,9 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     }
 
     override fun selectedTextBox(): TextItem? = if (hasSelection) controller.selectedItems().singleOrNull() as? TextItem else null
+
+    override fun selectedSearchText(): String? =
+        if (hasSelection) extractSearchableText(controller.selectedItems()) else null
 
     override fun editSelectedTextBox() {
         selectionMenu = null
@@ -5358,6 +5427,109 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         return createNoteFile(treeUri, parentDocId, name) { codec.write(doc, it) { importCancelled.get() } }
     }
 
+    /**
+     * Reads UTF-8 plain text from [uri] (up to [MAX_MARKDOWN_BYTES]) and normalizes CRLF/CR line
+     * endings while preserving all other text verbatim. Returns null if unreadable or too large. IO.
+     */
+    fun readPlainText(uri: String): String? =
+        readMarkdown(uri)?.let(IncomingNoteIntent::normalizePlainText)
+
+    private fun plainTextParagraphs(normalized: String): List<Paragraph> =
+        normalized.split('\n').map { line ->
+            if (line.isEmpty()) Paragraph() else Paragraph(mutableListOf(com.xnotes.core.text.Run(line)))
+        }
+
+    /**
+     * Creates a new `.xnote` notebook containing [text] verbatim as plain-text flow paragraphs,
+     * adding pages as needed so none of the text overflows. IO.
+     */
+    fun createPlainTextNoteFile(treeUri: String, parentDocId: String, rawName: String, text: String): String? {
+        val normalized = IncomingNoteIntent.normalizePlainText(text)
+        val doc = blankDocument().also { stampNewNoteDefaults(it) }
+        doc.flow.paragraphs.addAll(plainTextParagraphs(normalized))
+        val layout = themedFlowLayout(doc.flow)
+        fun frame() = layout.layout(doc.flow, doc.pages.map { PageBox(it.sourceWidth, it.sourceHeight) }, doc.dpi, firstPage = flowStart(doc))
+        var extra = frame().extraPagesNeeded
+        var passes = 0
+        while (extra > 0 && passes++ < MARKDOWN_PAGE_PASSES) {
+            repeat(extra) {
+                val (w, h) = doc.blankPageSize(doc.pages.lastOrNull())
+                doc.pages.add(Page(w, h))
+            }
+            extra = frame().extraPagesNeeded
+        }
+        val name = uniqueDocumentName(treeUri, parentDocId, rawName, com.xnotes.core.util.DocumentKind.NOTE)
+        return createNoteFile(treeUri, parentDocId, name) { codec.write(doc, it) { false } }
+    }
+
+    /**
+     * Appends [rawText] verbatim to the end of the currently open `.xnote` notebook as a single
+     * undoable history command, adding a blank separator line when the note already has flow text
+     * and growing pages as needed. Returns false when read-only, empty, or showing an infinite canvas.
+     */
+    fun appendPlainText(rawText: String, separatorBlankLine: Boolean = true): Boolean {
+        if (canvasOpen || readOnly) return false
+        val normalized = IncomingNoteIntent.normalizePlainText(rawText)
+        if (normalized.isEmpty()) return false
+        if (flowEditingActive) flowText.endSession()
+        val doc = state.document
+        val flow = doc.flow
+        val paras = plainTextParagraphs(normalized)
+        val hasExisting = flow.paragraphs.any { it.length > 0 }
+        val toInsert = if (separatorBlankLine && hasExisting) listOf(Paragraph()) + paras else paras
+        val cmds = mutableListOf<Command>()
+        val fe = FlowEditor(flow)
+        val count = flow.paragraphs.size
+        if (count == 1 && flow.paragraphs[0].length == 0 && flow.paragraphs[0].isDefaultStyle()) {
+            cmds.add(fe.replaceParagraphs(0, 1, toInsert))
+        } else {
+            cmds.add(fe.insertParagraphs(count, toInsert))
+        }
+        val layout = themedFlowLayout(flow)
+        fun frame() = layout.layout(flow, doc.pages.map { PageBox(it.sourceWidth, it.sourceHeight) }, doc.dpi, firstPage = flowStart(doc))
+        var extra = frame().extraPagesNeeded
+        var passes = 0
+        while (extra > 0 && passes++ < MARKDOWN_PAGE_PASSES) {
+            repeat(extra) {
+                val (w, h) = doc.blankPageSize(doc.pages.lastOrNull())
+                cmds.add(AddPage(doc, Page(w, h), doc.pages.size).also { it.redo() })
+            }
+            extra = frame().extraPagesNeeded
+        }
+        val addedPages = cmds.size > 1
+        history.push(if (cmds.size == 1) cmds[0] else CompositeCommand(cmds))
+        if (addedPages) {
+            state.relayout()
+            state.invalidateAllCaches()
+        }
+        onFlowChanged(live = false)
+        view.requestRender()
+        scheduleAutosave()
+        return true
+    }
+
+    /**
+     * Lists distinct `.xnote` notebooks in [treeUri] (recent notes first, then root-folder notes
+     * newest first) that can receive appended plain text. Capped to avoid scanning huge trees. IO.
+     */
+    fun listAppendableNotes(treeUri: String, limit: Int = 50): List<Pair<BrowseEntry, String?>> {
+        val out = ArrayList<Pair<BrowseEntry, String?>>()
+        fun addIfNew(entry: BrowseEntry, where: String?) {
+            if (out.size >= limit || entry.isDir) return
+            if (com.xnotes.core.util.DocumentKind.ofName(entry.name) != com.xnotes.core.util.DocumentKind.NOTE) return
+            if (out.any { isSameDocument(it.first.documentUri, entry.documentUri) }) return
+            out.add(entry to where)
+        }
+        runCatching { recentEntries(treeUri) }.getOrDefault(emptyList())
+            .forEach { addIfNew(it.entry, it.where) }
+        if (out.size < limit) {
+            runCatching { browseChildren(treeUri, browseRootDocId(treeUri)) }.getOrDefault(emptyList())
+                .sortedByDescending { it.modified }
+                .forEach { addIfNew(it, null) }
+        }
+        return out
+    }
+
     /** The text of the markdown file at [uri], or null when it cannot be read or is too big to be one. IO. */
     private fun readMarkdown(uri: String): String? = runCatching {
         appContext.contentResolver.openInputStream(android.net.Uri.parse(uri))?.use { input ->
@@ -5485,7 +5657,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
                         done++ // already a PDF in the folder: there is nothing to copy
                     } else {
                         val staged = runCatching {
-                            appContext.contentResolver.openInputStream(android.net.Uri.parse(item.uri))?.use { stageImport(it) }
+                            appContext.contentResolver.openInputStream(android.net.Uri.parse(item.uri))?.let { stageImport(it) }
                         }.getOrNull()
                         if (staged != null) {
                             try {
@@ -5497,10 +5669,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
                             }
                         }
                     }
-                    val progress = ImportProgress(done, items.size)
-                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                        importProgress = progress
-                    }
+                    importProgress = ImportProgress(done, items.size)
                 }
                 done
             }
@@ -10434,6 +10603,57 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         if (text.isNotEmpty()) onAskAiText?.invoke(text)
     }
 
+    /** Normalized currently selected flow text for Quick Search, or null when empty/blank. */
+    fun flowSelectedSearchText(): String? {
+        val sel = flowText.selection.normalized()
+        if (sel.collapsed) return null
+        val flow = liveFlow
+        val text = CellIndex(flow.paragraphs).textOf(flow.paragraphs, sel)
+        return com.xnotes.platform.normalizeSearchQuery(text)
+    }
+
+    /** Opens the user's default browser searching the currently selected typed flow text. */
+    fun flowQuickSearch() {
+        val query = flowSelectedSearchText() ?: return
+        com.xnotes.platform.openQuickWebSearch(appContext, query)
+    }
+
+    private var flowLinkDismissed: Triple<Int, Int, String>? = null
+
+    /** The link at the active flow caret or overlapping the active selection, or null. */
+    fun flowActiveLink(respectDismissed: Boolean = false): com.xnotes.core.pdf.FlowLinks.ActiveLink? {
+        if (!flowText.active) return null
+        val link = com.xnotes.core.pdf.FlowLinks.inRange(liveFlow, flowText.selection) ?: return null
+        if (respectDismissed && flowLinkDismissed == Triple(link.para, link.start, link.uri)) return null
+        return link
+    }
+
+    /** Hides the floating link chip for [link] until the caret moves off it or the session ends. */
+    fun dismissFlowLink(link: com.xnotes.core.pdf.FlowLinks.ActiveLink) {
+        flowLinkDismissed = Triple(link.para, link.start, link.uri)
+        flowSelTick++
+    }
+
+    /** Viewport bounds of [link] for anchoring the floating open-link chip. */
+    fun flowLinkAnchor(link: com.xnotes.core.pdf.FlowLinks.ActiveLink): Rect? {
+        val surface = flowText.surface
+        val frame = surface.frame ?: return flowText.caretViewportRect()
+        val range = com.xnotes.core.text.FlowRange(
+            com.xnotes.core.text.FlowPos(link.para, link.start),
+            com.xnotes.core.text.FlowPos(link.para, link.end),
+        )
+        val rects = frame.selectionRects(range).mapNotNull { (pi, r) -> surface.toContent(pi, r) }
+        if (rects.isEmpty()) return flowText.caretViewportRect()
+        val tl = state.contentToViewport(Pt(rects.minOf { it.left }, rects.minOf { it.top }))
+        val br = state.contentToViewport(Pt(rects.maxOf { it.right }, rects.maxOf { it.bottom }))
+        return Rect(tl.x, tl.y, br.x - tl.x, br.y - tl.y)
+    }
+
+    /** Opens a link from the active flow text in its supporting app (when installed) or browser. */
+    fun openFlowLink(url: String, preferPackage: String? = null) {
+        com.xnotes.platform.openExternalLink(appContext, url, preferPackage)
+    }
+
     fun flowDeleteSelection() {
         val sel = flowText.selection.normalized()
         if (!sel.collapsed) flowText.replaceExternal(sel, "")
@@ -10446,7 +10666,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         val text = CellIndex(flow.paragraphs).textOf(flow.paragraphs, sel)
         val cm = appContext.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
             as? android.content.ClipboardManager ?: return
-        cm.setPrimaryClip(android.content.ClipData.newPlainText("xnotes text", text))
+        cm.setPrimaryClip(android.content.ClipData.newPlainText("Nitepad text", text))
         if (cut) flowText.replaceExternal(sel, "")
     }
 

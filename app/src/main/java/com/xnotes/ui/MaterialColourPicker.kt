@@ -47,9 +47,13 @@ import com.xnotes.ui.theme.toComposeColor
 private data class ColourPreset(@param:StringRes val name: Int, val accent: Rgba, val surface: Rgba? = null)
 private fun rgb(value: Int) = Rgba.fromArgb(value or (0xff shl 24))
 
-// Row one wears the launcher icons' colours, Cobalt aside; then Base2Tone D3 accents and B3 surfaces (assets/licenses/base2tone.txt).
+// Row one leads with Nitepad's night-study themes, then the launcher-icon and Base2Tone D3/B3 presets (assets/licenses/base2tone.txt).
 private val colourPresets = listOf(
-    ColourPreset(R.string.material_bubblegum, Preferences.DEFAULT_MATERIAL_ACCENT, Preferences.DEFAULT_MATERIAL_SURFACE),
+    ColourPreset(R.string.material_nitepad, Preferences.DEFAULT_MATERIAL_ACCENT, Preferences.DEFAULT_MATERIAL_SURFACE),
+    ColourPreset(R.string.material_midnight, rgb(0x8b82ff), rgb(0x1e2440)),
+    ColourPreset(R.string.material_amber, rgb(0xffb84d), rgb(0x3a2d1e)),
+    ColourPreset(R.string.material_rosewood, rgb(0xf472b6), rgb(0x3b2238)),
+    ColourPreset(R.string.material_bubblegum, rgb(0xff6b9a), rgb(0x7a5cff)),
     ColourPreset(R.string.material_cobalt, rgb(0x2f6fe4), rgb(0x1b275f)),
     ColourPreset(R.string.material_lime, rgb(0xc8f55a), rgb(0x7a5cff)),
     ColourPreset(R.string.material_aqua, rgb(0x7df4ea), rgb(0x2fa6b3)),

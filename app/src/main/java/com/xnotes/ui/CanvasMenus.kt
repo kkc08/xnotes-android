@@ -760,9 +760,14 @@ fun FlowEditMenu(editor: Editor) {
     val hasClip = editor.clipboardHasText()
     val hasSelection = editor.flowHasSelection
     var pasteOpen by remember { mutableStateOf(false) }
+    // A link under the caret/selection offers Open link; selected text offers Quick Search.
+    val activeLink = if (hasSelection) editor.flowActiveLink() else null
+    val hasSearchText = hasSelection && editor.flowSelectedSearchText() != null
 
     val barHeightPx = with(density) { 48.dp.toPx() }
-    val barWidthPx = with(density) { (5 * 46 + 8).dp.toPx() }
+    val barWidthPx = with(density) {
+        ((5 + (if (activeLink != null) 1 else 0) + (if (hasSearchText) 1 else 0)) * 46 + 8).dp.toPx()
+    }
     val gap = with(density) { 10.dp.toPx() }
     // When pushed below the selection, also clear the teardrop handles hanging there.
     val handleClearance = with(density) { (2 * com.xnotes.canvas.TextHandles.RADIUS_DP).dp.toPx() }
@@ -790,6 +795,16 @@ fun FlowEditMenu(editor: Editor) {
             }
             ActionIcon(XnotesIcons.aiSparkle, "Ask AI", enabled = hasSelection) {
                 editor.flowAskAi(); editor.dismissFlowContextMenu()
+            }
+            if (activeLink != null) {
+                ActionIcon(XnotesIcons.externalLink, stringResource(R.string.open_link)) {
+                    editor.openFlowLink(activeLink.uri); editor.dismissFlowContextMenu()
+                }
+            }
+            if (hasSearchText) {
+                ActionIcon(XnotesIcons.search, stringResource(R.string.quick_search)) {
+                    editor.flowQuickSearch(); editor.dismissFlowContextMenu()
+                }
             }
             Box {
                 ActionIcon(XnotesIcons.paste, stringResource(R.string.paste), enabled = hasClip) { pasteOpen = true }
@@ -832,7 +847,10 @@ fun PdfSelectionMenu(editor: Editor) {
     val marks = if (editor.readOnly) emptyList() else PDF_MARKS
 
     val barHeightPx = with(density) { 48.dp.toPx() }
-    val barWidthPx = with(density) { ((2 + marks.size + if (actions.isEmpty()) 0 else 1) * 46 + 8).dp.toPx() }
+    val linkUrl = editor.pdfSelectedLink
+    val barWidthPx = with(density) {
+        ((2 + marks.size + (if (linkUrl != null) 1 else 0) + if (actions.isEmpty()) 0 else 1) * 46 + 8).dp.toPx()
+    }
     val gap = with(density) { 10.dp.toPx() }
     val margin = with(density) { 8.dp.toPx() }
     // When pushed below the selection, also clear the teardrop handles hanging there.
@@ -855,6 +873,10 @@ fun PdfSelectionMenu(editor: Editor) {
         ) {
             ActionIcon(XnotesIcons.copy, stringResource(R.string.copy), shortcut = Keys.COPY) { editor.copyPdfText() }
             ActionIcon(XnotesIcons.aiSparkle, "Ask AI") { editor.askAiPdfText() }
+            if (linkUrl != null) {
+                ActionIcon(XnotesIcons.externalLink, stringResource(R.string.open_link)) { editor.openPdfSelectedLink() }
+            }
+            ActionIcon(XnotesIcons.search, stringResource(R.string.quick_search)) { editor.quickSearchPdfText() }
             for ((type, icon, label) in marks) {
                 ActionIcon(icon, stringResource(label)) { editor.markPdfSelection(type) }
             }

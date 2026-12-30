@@ -30,8 +30,8 @@ env:
   APP_ID: com.zui.notes
   APP_LABEL: Notepad
   CERT_SHA256: "4297ebd20ea95d3a82cb4dd0231a3d4dc8ba74de380f503c260c465a551e2d4c"
-  VERSION_NAME: "2.1.0"
-  VERSION_CODE: "90"
+  VERSION_NAME: "2.1.1"
+  VERSION_CODE: "91"
   GRADLE_OPTS_CI: "-Xmx3584m -XX:MaxMetaspaceSize=1024m -Dfile.encoding=UTF-8"
   KOTLIN_DAEMON_OPTS_CI: "-Xmx4096m -Dfile.encoding=UTF-8"
 

@@ -662,6 +662,20 @@ class InputRulesTest {
     }
 
     @Test
+    fun bareAppDomainsAutoLinkOnSpaceAndBeforeCaret() {
+        val p = typed("open ig.me ")
+        assertEquals("https://ig.me", p.runs.first { it.text == "ig.me" }.style.link)
+        val flow = TextFlow().apply { paragraphs.add(Paragraph(mutableListOf(Run("chat wa.me/123.")))) }
+        val rule = InputRules.autoLinkBefore(flow, FlowPos(0, 15))
+        assertNotNull(rule)
+        InputRules.apply(flow, FlowPos(0, 15), rule!!)
+        assertEquals("https://wa.me/123", flow.paragraphs[0].runs.first { it.text == "wa.me/123" }.style.link)
+        assertEquals(null, InputRules.autoLinkBefore(flow, FlowPos(0, 15)))
+        val plain = TextFlow().apply { paragraphs.add(Paragraph(mutableListOf(Run("done.in")))) }
+        assertEquals(null, InputRules.autoLinkBefore(plain, FlowPos(0, 7)))
+    }
+
+    @Test
     fun typingAtALinksEndDoesNotGrowIt() {
         val flow = TextFlow().apply {
             paragraphs.add(Paragraph(mutableListOf(Run("ab", CharStyle(link = "https://x.org")))))
