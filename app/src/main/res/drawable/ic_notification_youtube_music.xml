@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- YouTube Music background-playback notification small icon: white on transparent. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <group
+        android:pivotX="12"
+        android:pivotY="12"
+        android:scaleX="0.88"
+        android:scaleY="0.88">
+        <!-- Ring -->
+        <path
+            android:fillColor="#FFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M12,2.5 a9.5,9.5 0 1 0 0,19 a9.5,9.5 0 1 0 0,-19 z M12,4.9 a7.1,7.1 0 1 1 0,14.2 a7.1,7.1 0 1 1 0,-14.2 z" />
+        <!-- Play triangle -->
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M10.2,8.4 L16.1,12 L10.2,15.6 Z" />
+    </group>
+</vector>

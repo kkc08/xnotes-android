@@ -129,3 +129,37 @@ Build: run [`52718363167`](https://github.com/kkc08/xnotes-android/actions/runs/
 tests, release build and APK verification all green; `Notepad-2.1.1-com.zui.notes.apk`
 (34 137 066 B, package `com.zui.notes`, label Notepad, 2.1.1/91, signed v2+v3 with the
 same public dev key).
+
+## v2.1.2 — the music pane is YouTube Music
+
+The Nitepad music pane was Spotify's web player. Spotify's own sign-in can no longer be
+completed inside a WebView (it hands off to a browser/app), so the pane is now
+**music.youtube.com**, signed in with a Google account through a pane that presents itself
+as an ordinary Chrome browser.
+
+| Area | v2.1.1 | v2.1.2 |
+| --- | --- | --- |
+| Player | `open.spotify.com` web player | `music.youtube.com` |
+| Login | `accounts.spotify.com` (never completes in a WebView) | `accounts.google.com/ServiceLogin?continue=…music.youtube.com` |
+| Auth hosts kept in-pane | Apple, Facebook, Google | Google only: `accounts/google|youtube`, `consent.*`, `myaccount`, `*.gstatic.com`, `*.googleapis.com`, `*.google.co.in` |
+| Session detected by | `sp_dc` cookie | `SAPISID` / `__Secure-3PSID` / `SID` on `.google.com` + `music.youtube.com` |
+| Protected media (EME) grant | `*.spotify.com` | `*.youtube.com`, `*.googlevideo.com`, `*.google.com` |
+| Desktop UA | strips `; wv`, `Version/4.0` | same, plus it is what makes Google accept the sign-in |
+| Player DOM hooks | Spotify `data-testid` selectors | `ytmusic-player-bar` title/byline/time-info, `#play-pause-button`, prev/next |
+| Strings, icon, notification | Spotify copy/logo | YouTube Music copy, new ring+play icon, `ic_notification_youtube_music` |
+
+**Navigation stays locked.** The pane still has no address bar and no search field: the
+only inputs are the page's own links plus the pane's back / forward / reload / home menu.
+`SpotifyUrl.classifyNavigation` blocks every non-HTTP(S) scheme (`intent:`, `youtube://`,
+`javascript:`, `data:`, `file:`) and sends any non-YouTube/Google main-frame link to the
+system browser instead of navigating the pane, so it cannot be used as a general browser.
+The music search box that YouTube Music itself renders is part of the site and only finds
+music.
+
+Sign-in support in the embedded browser: desktop Chrome UA without the WebView markers,
+`setAcceptThirdPartyCookies(true)` on the pane and its popup, `setSupportMultipleWindows`
++ `onCreateWindow` for Google's popup flow, `databaseEnabled`, autoplay allowed, and
+`PermissionRequest` granting `RESOURCE_PROTECTED_MEDIA_ID` to YouTube/Google origins only.
+
+The Kotlin unit tests in `app/src/test/java/com/xnotes/ui/SpotifyUrlTest.kt` were rewritten
+for the new host set, cookie names, titles and viewport maths.

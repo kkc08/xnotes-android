@@ -572,7 +572,7 @@ private fun BackstageSidebar(modifier: Modifier, nav: SidebarNav, onCollapse: ()
             Command(XnotesIcons.graduationCap, stringResource(R.string.examside), selected = nav.view == BackstageView.EXAMSIDE) { nav.onSelectView(BackstageView.EXAMSIDE) }
             Command(XnotesIcons.clipboardCheck, stringResource(R.string.mock_tests), selected = nav.view == BackstageView.MOCK_TESTS) { nav.onSelectView(BackstageView.MOCK_TESTS) }
             if (nav.showSpotify) {
-                Command(XnotesIcons.spotify, stringResource(R.string.spotify), selected = nav.view == BackstageView.SPOTIFY) { nav.onSelectView(BackstageView.SPOTIFY) }
+                Command(XnotesIcons.youtubeMusic, stringResource(R.string.spotify), selected = nav.view == BackstageView.SPOTIFY) { nav.onSelectView(BackstageView.SPOTIFY) }
             }
             nav.recent?.let { on -> Command(XnotesIcons.clock, stringResource(R.string.recent), selected = on) { nav.onRecent() } }
             if (nav.colors.isNotEmpty()) {
@@ -626,7 +626,7 @@ private fun BackstageRail(modifier: Modifier, nav: SidebarNav, onExpand: () -> U
             RailItem(XnotesIcons.graduationCap, stringResource(R.string.examside), selected = nav.view == BackstageView.EXAMSIDE) { nav.onSelectView(BackstageView.EXAMSIDE) }
             RailItem(XnotesIcons.clipboardCheck, stringResource(R.string.mock_tests), selected = nav.view == BackstageView.MOCK_TESTS) { nav.onSelectView(BackstageView.MOCK_TESTS) }
             if (nav.showSpotify) {
-                RailItem(XnotesIcons.spotify, stringResource(R.string.spotify), selected = nav.view == BackstageView.SPOTIFY) { nav.onSelectView(BackstageView.SPOTIFY) }
+                RailItem(XnotesIcons.youtubeMusic, stringResource(R.string.spotify), selected = nav.view == BackstageView.SPOTIFY) { nav.onSelectView(BackstageView.SPOTIFY) }
             }
             nav.recent?.let { on -> RailItem(XnotesIcons.clock, stringResource(R.string.recent), selected = on) { nav.onRecent() } }
             if (nav.pins.isNotEmpty()) Spacer(Modifier.height(8.dp))

@@ -8,7 +8,7 @@ data class TextLink(val start: Int, val end: Int, val uri: String)
 /**
  * Finds what a reader would take for a link in plain text: `http://` and `https://` addresses,
  * email addresses, `www.` hosts, and bare domains (including short/app-link domains such as
- * `ig.me`, `wa.me`, `t.me`, `youtu.be`, and `open.spotify.com`). Punctuation that ends a sentence
+ * `ig.me`, `wa.me`, `t.me`, `youtu.be`, and `music.youtube.com`). Punctuation that ends a sentence
  * is left out of the link, and so is a closing bracket the link did not open, so "(see ig.me)."
  * links just the host.
  */
@@ -49,7 +49,7 @@ object LinkFinder {
         "x.ai", "discord.gg", "twitch.tv", "b23.tv", "w.wiki", "rzp.io", "git.io", "be.net",
         "ts.net", "share.google", "search.app", "canva.link", "wa.link", "bio.link", "cal.link",
         "strava.app.link", "swiggy.onelink.me", "maps.app.goo.gl", "gpay.app.goo.gl",
-        "open.spotify.com", "dl.flipkart.com", "chat.whatsapp.com", "music.youtube.com",
+        "music.youtube.com", "dl.flipkart.com", "chat.whatsapp.com", "music.youtube.com",
         "music.apple.com", "apps.apple.com", "podcasts.apple.com", "meet.google.com",
         "docs.google.com", "drive.google.com", "play.google.com", "mail.google.com",
         "teams.microsoft.com", "teams.live.com", "t.snapchat.com", "vm.tiktok.com",

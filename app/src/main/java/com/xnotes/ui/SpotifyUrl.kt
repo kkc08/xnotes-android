@@ -37,16 +37,18 @@ internal data class SpotifyViewportSpec(
  * JVM unit testing.
  */
 internal object SpotifyUrl {
-    const val HOME_URL = "https://open.spotify.com/section/0JQ5DAUnp4wcj0bCb3wh3S"
-    const val WEB_PLAYER_ROOT_URL = "https://open.spotify.com/"
+    const val HOME_URL = "https://music.youtube.com/"
+    const val WEB_PLAYER_ROOT_URL = "https://music.youtube.com/"
     const val LOGIN_URL =
-        "https://accounts.spotify.com/en/login?continue=https%3A%2F%2Fopen.spotify.com%2Fsection%2F0JQ5DAUnp4wcj0bCb3wh3S"
-    const val ACCOUNT_URL = "https://www.spotify.com/account/overview/"
+        "https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fmusic.youtube.com%2F"
+    const val ACCOUNT_URL = "https://myaccount.google.com/"
 
     val COOKIE_ORIGINS = listOf(
-        "https://open.spotify.com",
-        "https://accounts.spotify.com",
-        "https://spotify.com",
+        "https://music.youtube.com",
+        "https://www.youtube.com",
+        "https://accounts.google.com",
+        "https://myaccount.google.com",
+        "https://google.com",
     )
 
     private const val FALLBACK_CHROME_VERSION = "131.0.0.0"
@@ -55,65 +57,92 @@ internal object SpotifyUrl {
     private val VERSION_TOKEN = Regex("\\bVersion/\\d+(?:\\.\\d+)*\\s*")
     private val MULTI_SPACE = Regex("\\s+")
 
-    /** Federated identity providers offered on `accounts.spotify.com`. */
+    /**
+     * Hosts the Google sign-in flow walks through. Every one of them must be allowed to load as a
+     * top-level page inside the pane, otherwise tapping "Sign in" bounces out to an external browser
+     * and the session cookie never lands where the player can use it.
+     */
     private val AUTH_HOSTS = setOf(
-        "appleid.apple.com",
-        "facebook.com",
-        "www.facebook.com",
-        "m.facebook.com",
         "accounts.google.com",
         "accounts.youtube.com",
         "myaccount.google.com",
+        "consent.google.com",
+        "consent.youtube.com",
+        "www.google.com",
+        "google.com",
+        "ssl.gstatic.com",
+        "www.gstatic.com",
+        "apis.google.com",
+        "oauthaccountmanager.googleapis.com",
     )
 
     private val GENERIC_TITLES = setOf(
-        "spotify",
-        "spotify – web player",
-        "spotify - web player",
-        "spotify – web player: music for everyone",
-        "spotify - web player: music for everyone",
-        "login - spotify",
-        "log in - spotify",
-        "login – spotify",
-        "log in – spotify",
+        "youtube music",
+        "youtube music - listen to music",
+        "youtube music: listen to music",
+        "youtube music – listen to music",
+        "youtube",
+        "youtube music - web player",
+        "sign in - google accounts",
+        "google accounts",
+        "my account",
     )
 
     fun normalizeHost(host: String?): String =
         host?.trim()?.lowercase(Locale.ROOT)?.trimEnd('.').orEmpty()
 
-    /** True for first-party `spotify.com` domains (`open.spotify.com`, `accounts.spotify.com`, …). */
-    fun isSpotifyHost(host: String?): Boolean {
-        val h = normalizeHost(host)
-        return h == "spotify.com" || h.endsWith(".spotify.com")
-    }
+    /** True for the YouTube Music web player itself. */
+    fun isSpotifyHost(host: String?): Boolean = normalizeHost(host) == "music.youtube.com"
 
-    /** True for Spotify hosts and short share links (`spotify.link`). */
+    /** True for YouTube Music and the YouTube hosts its own UI links to. */
     fun isBrowseHost(host: String?): Boolean {
         val h = normalizeHost(host)
-        return isSpotifyHost(h) || h == "spotify.link"
+        return isSpotifyHost(h) || h == "youtube.com" || h == "www.youtube.com" ||
+            h == "m.youtube.com" || h == "youtu.be" ||
+            h == "youtube-nocookie.com" || h == "www.youtube-nocookie.com"
     }
 
-    /** True for federated sign-in providers used by `accounts.spotify.com`. */
-    fun isAuthHost(host: String?): Boolean = normalizeHost(host) in AUTH_HOSTS
+    /** True for Google's sign-in, consent and account hosts. */
+    fun isAuthHost(host: String?): Boolean {
+        val h = normalizeHost(host)
+        // The player itself is a browse host, never an auth host: `isAuthPage` gates the DOM
+        // observer and the playback service, so music.youtube.com must not look like a login page.
+        if (h.isEmpty() || isBrowseHost(h)) return false
+        if (h in AUTH_HOSTS) return true
+        // Google localises its sign-in through country domains and loads the flow from a handful of
+        // static/API hosts; every one of them must stay inside the pane or login dies half way.
+        return h.endsWith(".google.com") || h == "google.com" ||
+            h.endsWith(".youtube.com") || h == "youtube.com" ||
+            h.endsWith(".gstatic.com") || h == "gstatic.com" ||
+            h.endsWith(".googleusercontent.com") || h.endsWith(".googleapis.com") ||
+            h.endsWith(".google.co.in")
+    }
 
     /** Hosts permitted to render as top-level pages inside the Spotify WebView or its auth popup. */
     fun isInAppHost(host: String?): Boolean = isBrowseHost(host) || isAuthHost(host)
 
-    /** True while the WebView is currently showing Spotify's login flow or a federated sign-in provider. */
+    /** True while the WebView is showing Google's sign-in, consent or account flow. */
     fun isAuthPage(url: String?): Boolean {
         if (url.isNullOrBlank()) return false
-        val host = normalizeHost(runCatching { URI(url).host }.getOrNull())
-        return host == "accounts.spotify.com" || isAuthHost(host)
+        val uri = runCatching { URI(url) }.getOrNull() ?: return false
+        if (isAuthHost(uri.host)) return true
+        val path = uri.path.orEmpty().lowercase(Locale.ROOT)
+        return path.contains("servicelogin") || path.contains("signin") || path.contains("oauth")
     }
 
     /**
-     * Only HTTPS `spotify.com` origins may receive WebView's `RESOURCE_PROTECTED_MEDIA_ID` grant
-     * required for Widevine EME playback. Never granted to `spotify.link` or third-party OAuth hosts.
+     * Only HTTPS YouTube/Google origins may receive WebView's `RESOURCE_PROTECTED_MEDIA_ID` grant
+     * needed for EME playback (YouTube Music streams are Widevine-protected). Never granted to
+     * unrelated third-party hosts.
      */
     fun isProtectedMediaOrigin(origin: String?): Boolean {
         if (origin.isNullOrBlank()) return false
         val uri = runCatching { URI(origin) }.getOrNull() ?: return false
-        return uri.scheme.equals("https", ignoreCase = true) && isSpotifyHost(uri.host)
+        if (!uri.scheme.equals("https", ignoreCase = true)) return false
+        val h = normalizeHost(uri.host)
+        return h == "youtube.com" || h.endsWith(".youtube.com") ||
+            h == "googlevideo.com" || h.endsWith(".googlevideo.com") ||
+            h == "google.com" || h.endsWith(".google.com")
     }
 
     /** Flush WebView cookies to disk promptly after loading Spotify or sign-in provider pages. */
@@ -124,9 +153,9 @@ internal object SpotifyUrl {
     }
 
     /**
-     * Checks all supplied `Cookie` header jars for a non-empty `sp_dc` Spotify session cookie.
-     * Callers should pass both `open.spotify.com` and `accounts.spotify.com` jars because either
-     * jar may be populated first.
+     * Checks all supplied `Cookie` header jars for a Google session cookie, which is what makes the
+     * YouTube Music player signed in. Callers pass the `music.youtube.com`, `www.youtube.com` and
+     * `accounts.google.com` jars because any of them may be populated first.
      */
     fun hasSessionCookie(vararg cookieHeaders: String?): Boolean {
         for (header in cookieHeaders) {
@@ -136,11 +165,22 @@ internal object SpotifyUrl {
                 if (eq <= 0) continue
                 val name = part.substring(0, eq).trim()
                 val value = part.substring(eq + 1).trim()
-                if (name == "sp_dc" && value.isNotEmpty()) return true
+                if (value.isNotEmpty() && name in SESSION_COOKIE_NAMES) return true
             }
         }
         return false
     }
+
+    /** Cookie names Google sets once an account is signed in to YouTube / YouTube Music. */
+    private val SESSION_COOKIE_NAMES = setOf(
+        "SAPISID",
+        "__Secure-3PSID",
+        "__Secure-1PSID",
+        "SID",
+        "HSID",
+        "SSID",
+        "sp_dc",
+    )
 
     /** Extracts distinct non-empty cookie names from a `CookieManager.getCookie` header string. */
     fun extractCookieNames(cookieHeader: String?): List<String> {
@@ -155,9 +195,10 @@ internal object SpotifyUrl {
     }
 
     /**
-     * Builds a desktop Linux Chrome User-Agent reusing the device WebView's own Chromium version
-     * (and dropping `; wv`, `Version/4.0`, and `Mobile`) so `open.spotify.com` serves the full
-     * Web Player instead of prompting to leave for the mobile app.
+     * Builds a desktop Chrome User-Agent from the device WebView's own Chromium version. It carries
+     * no `; wv` marker, which is what Google's sign-in and anti-bot checks look for: with the plain
+     * WebView UA they refuse ("this browser may not be secure"), with this one YouTube Music treats
+     * the pane as an ordinary Chrome browser.
      */
     fun desktopUserAgent(defaultUserAgent: String?): String {
         val version = defaultUserAgent
@@ -210,28 +251,35 @@ internal object SpotifyUrl {
         return if (path.isEmpty()) host else "$host$path"
     }
 
-    /** True when Spotify's page `<title>` reflects an active track/episode rather than a generic shell or login page. */
+    /**
+     * True when the page `<title>` reflects an active track rather than the bare shell or a login
+     * page. YouTube Music titles read `"Track - Artist - YouTube Music"`.
+     */
     fun hasTrackTitle(rawTitle: String?): Boolean {
         val trimmed = rawTitle?.trim().orEmpty()
         if (trimmed.isEmpty()) return false
         val lower = trimmed.lowercase(Locale.ROOT)
         if (lower in GENERIC_TITLES) return false
-        if (lower.startsWith("spotify – ") || lower.startsWith("spotify - ")) return false
-        if (lower.endsWith(" – spotify") || lower.endsWith(" - spotify")) return false
         if (lower.startsWith("http://") || lower.startsWith("https://")) return false
+        if (lower.startsWith("sign in") || lower.startsWith("log in")) return false
+        val suffix = " - youtube music"
+        val suffixAlt = " – youtube music"
+        if (lower.endsWith(suffix) || lower.endsWith(suffixAlt)) {
+            return trimmed.length > suffix.length + 1
+        }
         return true
     }
 
-    /** Virtual desktop width (CSS px) used when scaling `open.spotify.com` into a narrow split pane. */
-    const val DESKTOP_FIT_WIDTH_DP = 860
+    /** Virtual desktop width (CSS px) used when scaling `music.youtube.com` into a narrow split pane. */
+    const val DESKTOP_FIT_WIDTH_DP = 1000
     /** Lower bound on automatic split-pane zoom-out so controls stay legible; users can pan horizontally below this. */
-    const val DESKTOP_FIT_MIN_SCALE = 0.38f
+    const val DESKTOP_FIT_MIN_SCALE = 0.35f
 
-    /** True only for HTTPS `open.spotify.com` (never auth, account, short-link, or third-party hosts). */
+    /** True only for HTTPS `music.youtube.com` (never auth, account or third-party hosts). */
     fun isWebPlayerUrl(url: String?): Boolean {
         if (url.isNullOrBlank()) return false
         val uri = runCatching { URI(url) }.getOrNull() ?: return false
-        return uri.scheme.equals("https", ignoreCase = true) && normalizeHost(uri.host) == "open.spotify.com"
+        return uri.scheme.equals("https", ignoreCase = true) && normalizeHost(uri.host) == "music.youtube.com"
     }
 
     /**

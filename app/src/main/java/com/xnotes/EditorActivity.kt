@@ -412,7 +412,7 @@ private fun EditorScreen(
     // Backstage is the root of the stack; the editor is pushed on top only when a note is open
     // (editor.noteOpen). Every launch starts on backstage.
     var backstageView by remember { mutableStateOf(if (openZenithRevisionRequest > 0) com.xnotes.ui.BackstageView.ZENITH else com.xnotes.ui.BackstageView.HOURLY_CALENDAR) }
-    // ExamSIDE, Spotify and mock tests share one session each for the whole activity, so switching
+    // ExamSIDE, YouTube Music and mock tests share one session each for the whole activity, so switching
     // Backstage views (or opening a note over them) never reloads the page or stops playback.
     val examSideSession = remember(context) { com.xnotes.ui.ExamSideSession(context) }
     DisposableEffect(examSideSession) { onDispose { examSideSession.destroy() } }

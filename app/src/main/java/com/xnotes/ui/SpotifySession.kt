@@ -47,18 +47,18 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-const val SPOTIFY_HOME_URL = "https://open.spotify.com/section/0JQ5DAUnp4wcj0bCb3wh3S"
-internal const val SPOTIFY_SURFACE_ARGB = 0xFF121212.toInt()
+const val SPOTIFY_HOME_URL = "https://music.youtube.com/"
+internal const val SPOTIFY_SURFACE_ARGB = 0xFF030303.toInt()
 private const val MEDIA_BRIDGE_NAME = "NitepadMedia"
 private const val MAX_MEDIA_DURATION_MS = 24L * 60L * 60L * 1000L
-private const val MEDIA_SESSION_TAG = "NitepadSpotify"
+private const val MEDIA_SESSION_TAG = "NitepadMusic"
 private const val MEDIA_SESSION_ACTIVITY_REQ = 44
 
 /**
- * Read-only JS bridge carrying playback state and metadata from `open.spotify.com` into
+ * Read-only JS bridge carrying playback state and metadata from `music.youtube.com` into
  * [SpotifySession]'s Android `MediaSession`. Kept out of R8 stripping in `proguard-rules.pro`.
  * Calls arrive on Chromium's JavaBridge thread; the receiver hops to the main thread and verifies
- * that the WebView is currently on `https://open.spotify.com`.
+ * that the WebView is currently on `https://music.youtube.com`.
  */
 internal class SpotifyMediaBridge(
     private val onReport: (
@@ -108,7 +108,7 @@ private class SpotifyWebView(context: Context) : WebView(context) {
 }
 
 /**
- * Holds a single live [WebView] for the Spotify Web Player (`open.spotify.com`) plus an optional
+ * Holds a single live [WebView] for the YouTube Music (`music.youtube.com`) plus an optional
  * in-app sign-in popup [WebView] for `window.open` / federated OAuth flows.
  *
  * Lazily created on first open (no network traffic or memory overhead beforehand). Once [started],
@@ -382,7 +382,7 @@ class SpotifySession(context: Context) {
         load(SpotifyUrl.ACCOUNT_URL)
     }
 
-    /** Clears only Spotify's cookies and origin storage (leaving ExamSIDE sessions untouched). */
+    /** Clears only the player's Google/YouTube cookies and origin storage (ExamSIDE sessions survive). */
     fun signOut() {
         closePopup()
         stopService()
@@ -390,16 +390,21 @@ class SpotifySession(context: Context) {
         runCatching {
             val cm = CookieManager.getInstance()
             for (origin in SpotifyUrl.COOKIE_ORIGINS) {
+                val host = runCatching { java.net.URI(origin).host }.getOrNull().orEmpty()
                 for (name in SpotifyUrl.extractCookieNames(cm.getCookie(origin))) {
                     cm.setCookie(origin, "$name=; Max-Age=0; Path=/; Secure")
-                    cm.setCookie(origin, "$name=; Max-Age=0; Domain=.spotify.com; Path=/; Secure")
+                    if (host.isNotEmpty()) {
+                        cm.setCookie(origin, "$name=; Max-Age=0; Domain=.$host; Path=/; Secure")
+                    }
                     cm.setCookie(origin, "$name=; Max-Age=0; Path=/")
                 }
             }
             cm.flush()
             val storage = WebStorage.getInstance()
-            storage.deleteOrigin("https://open.spotify.com")
-            storage.deleteOrigin("https://accounts.spotify.com")
+            storage.deleteOrigin("https://music.youtube.com")
+            storage.deleteOrigin("https://www.youtube.com")
+            storage.deleteOrigin("https://accounts.google.com")
+            storage.deleteOrigin("https://myaccount.google.com")
         }
         signedIn = false
         title = ""
@@ -416,7 +421,7 @@ class SpotifySession(context: Context) {
     }
 
     /**
-     * Records the visible WebView pane width (dp) so `open.spotify.com` in desktop mode scales to
+     * Records the visible WebView pane width (dp) so `music.youtube.com` in desktop mode scales to
      * fit narrow split-screen panes instead of clipping playback controls off-screen.
      */
     internal fun updateViewportWidth(widthDp: Int) {
@@ -685,9 +690,10 @@ class SpotifySession(context: Context) {
             val authed = runCatching {
                 val cm = CookieManager.getInstance()
                 SpotifyUrl.hasSessionCookie(
-                    cm.getCookie("https://open.spotify.com"),
-                    cm.getCookie("https://accounts.spotify.com"),
-                    cm.getCookie("https://spotify.com"),
+                    cm.getCookie("https://music.youtube.com"),
+                    cm.getCookie("https://www.youtube.com"),
+                    cm.getCookie("https://accounts.google.com"),
+                    cm.getCookie("https://google.com"),
                 )
             }.getOrNull() ?: return@launch
             withContext(Dispatchers.Main.immediate) {
@@ -702,7 +708,7 @@ class SpotifySession(context: Context) {
             MediaSession(appContext, MEDIA_SESSION_TAG).apply {
                 // Bind to STREAM_MUSIC without requesting AUDIOFOCUS_GAIN separately: Chromium
                 // WebView manages its own AudioFocusDelegateAndroid, and a second listener in the
-                // same process would steal focus from WebView and immediately pause Spotify.
+                // same process would steal focus from WebView and immediately pause playback.
                 setPlaybackToLocal(
                     AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -908,7 +914,7 @@ class SpotifySession(context: Context) {
             fallbackTitle = spotifyName,
             fallbackArtist = defaultArtist,
         )
-        // When Spotify is paused it clears document.title back to "Spotify – ..."; keep the last
+        // When YouTube Music is paused it resets document.title to the bare shell name; keep the last
         // known structured track title/artist if the DOM metadata briefly reads empty.
         val prev = lastMediaSnapshot
         val effectiveMeta = if (!parsed.hasTrack && !playing && prev != null && prev.metadata.hasTrack) {
@@ -954,7 +960,7 @@ class SpotifySession(context: Context) {
 
     /**
      * Installs an idempotent, event-driven playback/metadata observer strictly on
-     * `https://open.spotify.com` so Android's `MediaSession` tracks play/pause, track metadata,
+     * `https://music.youtube.com` so Android's `MediaSession` tracks play/pause, track metadata,
      * and seek position for Bluetooth earbuds and wearables without continuous polling.
      */
     private fun applyMediaObserver(view: WebView?, url: String?) {
@@ -1012,7 +1018,7 @@ class SpotifySession(context: Context) {
                   }
                 }
                 if (sawReady) return false;
-                var btn = document.querySelector('button[data-testid="control-button-playpause"]');
+                var btn = document.querySelector('#play-pause-button, ytmusic-play-pause-button');
                 if (btn) {
                   var lbl = (btn.getAttribute('aria-label') || '').trim().toLowerCase();
                   if (lbl === 'pause') return true;
@@ -1039,11 +1045,11 @@ class SpotifySession(context: Context) {
                   }
                 } catch (e) {}
                 if (!mTitle) {
-                  var tEl = document.querySelector('[data-testid="context-item-info-title"]');
+                  var tEl = document.querySelector('ytmusic-player-bar .title, #layout .title');
                   if (tEl && tEl.textContent) mTitle = tEl.textContent.trim();
                 }
                 if (!mArtist) {
-                  var aEls = document.querySelectorAll('[data-testid="context-item-info-subtitles"] a');
+                  var aEls = document.querySelectorAll('ytmusic-player-bar .byline a, #layout .byline a');
                   if (aEls && aEls.length > 0) {
                     var names = [];
                     for (var j = 0; j < aEls.length; j++) {
@@ -1051,6 +1057,13 @@ class SpotifySession(context: Context) {
                       if (nm) names.push(nm);
                     }
                     mArtist = names.join(', ');
+                  }
+                }
+                if (!mAlbum) {
+                  var by = document.querySelector('ytmusic-player-bar .byline');
+                  if (by) {
+                    var bTxt = (by.textContent || '').replace(/\s+/g, ' ').trim();
+                    if (bTxt && bTxt !== mArtist) mAlbum = bTxt;
                   }
                 }
                 var posMs = -1;
@@ -1072,15 +1085,20 @@ class SpotifySession(context: Context) {
                   }
                 }
                 if (durMs <= 0) {
-                  var pEl = document.querySelector('[data-testid="playback-position"]');
-                  var dEl = document.querySelector('[data-testid="playback-duration"]');
-                  var dp = pEl ? parseClock(pEl.textContent) : -1;
-                  var dd = dEl ? parseClock(dEl.textContent) : -1;
-                  if (dd > 0) durMs = dd;
-                  if (dp >= 0) posMs = dp;
+                  // YouTube Music renders "1:23 / 4:56" in the player bar's time info.
+                  var ti = document.querySelector('ytmusic-player-bar .time-info, #layout .time-info');
+                  if (ti && ti.textContent) {
+                    var halves = String(ti.textContent).split('/');
+                    if (halves.length === 2) {
+                      var dp = parseClock(halves[0]);
+                      var dd = parseClock(halves[1]);
+                      if (dd > 0) durMs = dd;
+                      if (dp >= 0) posMs = dp;
+                    }
+                  }
                 }
-                var prevBtn = document.querySelector('button[data-testid="control-button-skip-back"]');
-                var nextBtn = document.querySelector('button[data-testid="control-button-skip-forward"]');
+                var prevBtn = document.querySelector('ytmusic-player-bar .previous-button, #previous-button');
+                var nextBtn = document.querySelector('ytmusic-player-bar .next-button, #next-button');
                 try {
                   window.NitepadMedia.onState(pCode, mTitle, mArtist, mAlbum, posMs, durMs, isEnabled(prevBtn), isEnabled(nextBtn));
                 } catch (e) {}
@@ -1139,7 +1157,7 @@ class SpotifySession(context: Context) {
 
               function attachFooter() {
                 if (typeof MutationObserver !== 'function') return false;
-                var footer = document.querySelector('footer[data-testid="now-playing-bar"]') || document.querySelector('footer');
+                var footer = document.querySelector('ytmusic-player-bar') || document.querySelector('footer');
                 if (!footer || footer === observedFooter) return !!footer;
                 if (footerObs) footerObs.disconnect();
                 observedFooter = footer;
@@ -1230,6 +1248,7 @@ class SpotifySession(context: Context) {
         with(wv.settings) {
             javaScriptEnabled = true
             domStorageEnabled = true
+            databaseEnabled = true
             mediaPlaybackRequiresUserGesture = false
             setSupportMultipleWindows(true)
             javaScriptCanOpenWindowsAutomatically = true
@@ -1244,7 +1263,7 @@ class SpotifySession(context: Context) {
             cacheMode = WebSettings.LOAD_DEFAULT
             userAgentString = resolvedUserAgent()
         }
-        // Spotify Web Player is natively dark; keep algorithmic darkening off so album art and
+        // YouTube Music is natively dark; keep algorithmic darkening off so album art and
         // dark surfaces are never inverted.
         wv.setBackgroundColor(SPOTIFY_SURFACE_ARGB)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -1253,7 +1272,7 @@ class SpotifySession(context: Context) {
             @Suppress("DEPRECATION")
             wv.settings.forceDark = WebSettings.FORCE_DARK_OFF
         }
-        // Enable third-party cookies solely on the Spotify WebView so `accounts.spotify.com`
+        // Enable third-party cookies solely on the music WebView so `accounts.google.com`
         // anti-bot challenges (reCAPTCHA / Turnstile) and Storage Access API calls can complete.
         runCatching {
             val cm = CookieManager.getInstance()
@@ -1367,7 +1386,7 @@ class SpotifySession(context: Context) {
                 if (request == null) return
                 val origin = request.origin?.toString()
                 val resources = request.resources ?: emptyArray()
-                // Grant strictly PROTECTED_MEDIA_ID (Widevine EME) to HTTPS Spotify origins; deny
+                // Grant strictly PROTECTED_MEDIA_ID (Widevine EME) to HTTPS YouTube/Google origins; deny
                 // camera, microphone, MIDI, or any other protected resource.
                 if (SpotifyUrl.isProtectedMediaOrigin(origin) &&
                     PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID in resources

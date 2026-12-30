@@ -132,7 +132,7 @@ internal fun SpotifyKeepAliveHost(
 }
 
 /**
- * Built-in Spotify Web Player pane (`open.spotify.com`).
+ * Built-in YouTube Music pane (`music.youtube.com`).
  * Used full-screen from the Home sidebar ([compactPane] = false) and docked beside an open note
  * ([compactPane] = true) while studying.
  */
@@ -258,7 +258,7 @@ internal fun SpotifyPane(
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            XnotesIcons.spotify,
+                            XnotesIcons.youtubeMusic,
                             contentDescription = null,
                             tint = accent,
                             modifier = Modifier.size(17.dp),
@@ -402,7 +402,7 @@ internal fun SpotifyPane(
                                 menuOpen = false; session.goHome()
                             }
                         }
-                        MenuItem(stringResource(R.string.spotify_web_home), XnotesIcons.spotify) {
+                        MenuItem(stringResource(R.string.spotify_web_home), XnotesIcons.youtubeMusic) {
                             menuOpen = false; session.openWebPlayerRoot()
                         }
                         if (session.signedIn) {
@@ -653,7 +653,7 @@ private fun SpotifyErrorOverlay(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                XnotesIcons.spotify,
+                XnotesIcons.youtubeMusic,
                 contentDescription = null,
                 tint = accent,
                 modifier = Modifier.size(28.dp),

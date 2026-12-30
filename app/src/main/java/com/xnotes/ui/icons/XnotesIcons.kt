@@ -463,6 +463,12 @@ object XnotesIcons {
     )
     // Spotify study player & desktop/mobile mode icons.
     // Spotify mark (24x24 viewBox scaled slightly to match the 20dp optical box of the line icons).
+    /** YouTube Music mark: a ring around a play triangle, for the study music player. */
+    val youtubeMusic = icon(
+        circle(12.0, 12.0, 9.5),
+        "M 10 8.5 L 16 12 L 10 15.5 Z",
+    )
+
     val spotify: ImageVector = run {
         val nodes = PathParser().parsePathString(
             "M12,0 C5.4,0 0,5.4 0,12 s5.4,12 12,12 12,-5.4 12,-12 S18.66,0 12,0 z " +
