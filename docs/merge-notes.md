@@ -250,3 +250,36 @@ unit tests, release build and APK verification green; `Notepad-2.1.4-com.zui.not
 (34 139 082 B, package `com.zui.notes`, 2.1.4/94, signed v2+v3 with the same public dev key,
 `zipalign=ok`). One compile fix was needed en route: `UserAgentMetadata.BrandVersion.Builder`
 exposes `setMajorVersion`, not `setVersion`.
+
+## v2.1.5 — sign in from the system browser, bridge the session in
+
+`v2.1.4` fixed every signal the app controls and Google still refuses, which is consistent with
+the BotGuard/policy layer (`docs/google-signin-100-reasons.md`, items 37, 87). Signing in *in a real
+browser* always works — so that is now the primary path.
+
+What Android will not do: share cookies between apps. Chrome's Google session lives in
+`com.android.chrome`'s cookie store, and no API lets this app read or reuse it, so the login cannot
+carry over by itself (that is item 88, and it is why "sign in via Chrome" was never a fix). The only
+bridge is to copy the cookie values over, which this build now supports:
+
+| Piece | Where |
+| --- | --- |
+| Sign-in pill opens Google's sign-in in the real browser | `SpotifyPane.signInWithBrowser` |
+| Returning-user card explaining the cookie wall + offering the bridge | `session.pendingExternalLogin`, `SpotifyPane` |
+| Paste box (`⋮ → Import browser session…`) | `SpotifyImportOverlay` |
+| Planting the cookies into this app's own jar | `SpotifySession.importSessionCookies` |
+| Parser for header/line/`document.cookie` input | `SpotifyUrl.parseCookieExport` (+ unit test) |
+
+Details that matter: `__Host-` cookies are planted without a `Domain` attribute (the prefix forbids
+one), everything else goes to both the exact host and the parent domain for `music.youtube.com`,
+`www.youtube.com`, `youtube.com`, `accounts.google.com` and `google.com`; the jar is flushed and the
+player reloaded immediately. Values go straight into `CookieManager` and are never logged, stored or
+uploaded. In-app sign-in stays as `⋮ → Sign in inside the app`.
+
+Limitation worth stating: `SID`, `HSID`, `SAPISID` and the `__Secure-*` cookies are HttpOnly, so
+`document.cookie` on a phone will not show them — the export has to come from a desktop browser's
+DevTools or a cookie-export extension.
+
+Build: run [`52743885829`](https://github.com/kkc08/xnotes-android/actions/runs/52743885829) —
+tests, release build and verification green; `Notepad-2.1.5-com.zui.notes.apk` (34 146 730 B,
+2.1.5/95, signed v2+v3 with the same public dev key, `zipalign=ok`).
