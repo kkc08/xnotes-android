@@ -1,0 +1,4 @@
+Final release v1.9.0:
+• Lag-free option selection: removed reflow & heavy ripple/shadow/filter; GPU transform/opacity + cached DOM/accent writes.
+• Reliable Answer Key checking: auto-checks all questions (attempted first) via SSR + Next.js payload parsing & WebView fallback with Verify/Re-check banner.
+• Better Solutions: fixed reveal & accordion expansion, inline green/red badges, Verdict card, Solution ↓ jump, Net/Gained/Lost strip & Set key editor.

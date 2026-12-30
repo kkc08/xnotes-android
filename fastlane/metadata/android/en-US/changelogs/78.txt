@@ -1,0 +1,4 @@
+• Android Notes integration: ACTION_CREATE_NOTE (Android 14+ ROLE_NOTES with lock-screen privacy guard), stylus/text tool selection, and a Default notes app setting where supported.
+• Share text & open .txt files: save verbatim as a new note or append to an existing note with undo.
+• Spotify Web split-screen fixes: automatic narrow-pane desktop scaling, bounds clipping, keyboard padding, safe WebView reparenting, and a compact Log in pill.
+• Updates cleanly in place from v1.0.0.

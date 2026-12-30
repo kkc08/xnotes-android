@@ -1,0 +1,3 @@
+• Fixed Mock Test questions staying hidden in v1.2.3 (build 83): rebuilt isolation with <header>/<a> anchor support, responsive-duplicate merging, wider JEE badge/shift matching, 3-tier fail-closed fallback, direct JS return decoding, and progressive load watchdogs.
+• Added 1-tap Open ExamSIDE (home page, clean pause, no answer leak) on Cloudflare checks plus compact failure diagnostics.
+• Reduced false Exam Shield display & accessibility blocks on tablets and Android 8–11.

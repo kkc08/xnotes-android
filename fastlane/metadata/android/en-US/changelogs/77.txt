@@ -1,0 +1,3 @@
+• Unified back into a single official Nitepad app (com.nitepad) — no separate Nitepad Dev app. Back up notes once if upgrading from v0.9.13/v0.9.15.
+• Major smoothness upgrade: bundled ART baseline profile, native 90/120/144 Hz refresh rate, off-thread startup & cookie I/O, zero-recomposition split-screen dragging, and occluded Backstage draw-skip.
+• Faster WebViews & Liquid Glass: paused ExamSIDE when closed, isolated progress bars, and cached glass shaders/paths.

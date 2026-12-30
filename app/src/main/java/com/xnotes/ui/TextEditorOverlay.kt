@@ -96,6 +96,18 @@ interface TextEditHost {
 
     /** End the edit with the model's text, or [text] when given. */
     fun commitText(text: String? = null)
+
+    /** Currently highlighted text inside the active text-box/label field, or null when collapsed. */
+    val selectedEditingText: String? get() = null
+
+    /** Mirror the active field's highlighted substring (normalized) so the bar can offer Quick Search. */
+    fun updateEditingSelection(text: String?) {}
+
+    /** Link touching the active field's caret or overlapping its selection, or null. */
+    val activeEditingLink: String? get() = null
+
+    /** Mirror the link touching the active field's caret/selection so the bar can offer Open link. */
+    fun updateEditingLink(uri: String?) {}
 }
 
 /**
@@ -120,7 +132,18 @@ fun TextEditorOverlay(editor: TextEditHost, field: EditingField) {
     var coords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val focusRequester = remember { FocusRequester() }
 
-    LaunchedEffect(Unit) { focusRequester.requestFocus() }
+    LaunchedEffect(Unit) {
+        focusRequester.requestFocus()
+        editor.updateEditingLink(
+            com.xnotes.core.pdf.LinkFinder.findInSpan(value.text, value.selection.min, value.selection.max),
+        )
+    }
+    androidx.compose.runtime.DisposableEffect(editor) {
+        onDispose {
+            editor.updateEditingSelection(null)
+            editor.updateEditingLink(null)
+        }
+    }
 
     // Content-space geometry: the field lays its text out on the box's own pixel grid (the
     // baked painter wraps a StaticLayout at floor(width) px with a content-size font, then
@@ -146,6 +169,16 @@ fun TextEditorOverlay(editor: TextEditHost, field: EditingField) {
             onValueChange = {
                 value = it
                 editor.updateEditingText(it.text)
+                val sel = it.selection
+                val highlighted = if (sel.collapsed) {
+                    null
+                } else {
+                    val start = sel.min.coerceIn(0, it.text.length)
+                    val end = sel.max.coerceIn(start, it.text.length)
+                    com.xnotes.platform.normalizeSearchQuery(it.text.substring(start, end))
+                }
+                editor.updateEditingSelection(highlighted)
+                editor.updateEditingLink(com.xnotes.core.pdf.LinkFinder.findInSpan(it.text, sel.min, sel.max))
             },
             modifier = Modifier
                 .then(NoBringIntoViewElement)

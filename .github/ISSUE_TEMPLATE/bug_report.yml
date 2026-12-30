@@ -1,0 +1,52 @@
+name: Bug report
+description: Report a crash, install issue, rendering glitch, or unexpected behaviour in Nitepad
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Describe the issue clearly, including what you expected to happen instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open Nitepad
+        2. Tap '...'
+        3. Observe '...'
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Nitepad version
+      placeholder: e.g. 1.2.1 (80)
+    validations:
+      required: true
+  - type: dropdown
+    id: variant
+    attributes:
+      label: APK variant
+      options:
+        - arm64-v8a.apk
+        - universal.apk
+        - armeabi-v7a.apk
+        - x86_64.apk
+        - Self-built from source
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device & Android version
+      placeholder: e.g. Samsung Galaxy Tab S9, Android 15 (and stylus if relevant)
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Screenshots, logs, adb output, or URL
+      description: Optional screenshots, `adb install` / `logcat` output, or the ExamSIDE / Spotify URL involved.

@@ -1,0 +1,554 @@
+name: Android Build & Release
+
+on:
+  push:
+    branches: [main, "arena/**"]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Optional tag (e.g. v1.0.0) to publish a GitHub Release from this run"
+        required: false
+        type: string
+      prerelease:
+        description: "Mark the GitHub Release as a pre-release"
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  GRADLE_OPTS_CI: "-Xmx3584m -XX:MaxMetaspaceSize=1024m -Dfile.encoding=UTF-8"
+  KOTLIN_DAEMON_OPTS_CI: "-Xmx4096m -Dfile.encoding=UTF-8"
+  PUBLIC_CERT_SHA256: "4297ebd20ea95d3a82cb4dd0231a3d4dc8ba74de380f503c260c465a551e2d4c"
+
+jobs:
+  test:
+    name: Unit tests & Kotlin
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Locate sdkmanager & accept licenses
+        run: |
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          SDKM=$(find "$SDK/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -n 1 || true)
+          if [ -z "$SDKM" ]; then
+            echo "::error::sdkmanager not found under $SDK"
+            exit 1
+          fi
+          echo "$(dirname "$SDKM")" >> "$GITHUB_PATH"
+          yes | "$SDKM" --licenses > /dev/null 2>&1 || true
+
+      - name: Run JVM unit tests & verify Kotlin, resources & manifests (all 6 variants)
+        run: |
+          set -o pipefail
+          TASKS=(
+            :app:testNitepadSpotifyDebugUnitTest
+            :app:compileNitepadSpotifyReleaseKotlin
+            :app:compileNitepadNospotifyReleaseKotlin
+            :app:compileNotepadSpotifyReleaseKotlin
+            :app:compileNotepadNospotifyReleaseKotlin
+            :app:compileNotepadZuiSpotifyReleaseKotlin
+            :app:compileNotepadZuiNospotifyReleaseKotlin
+            :app:processNitepadSpotifyReleaseResources
+            :app:processNitepadNospotifyReleaseResources
+            :app:processNotepadSpotifyReleaseResources
+            :app:processNotepadNospotifyReleaseResources
+            :app:processNotepadZuiSpotifyReleaseResources
+            :app:processNotepadZuiNospotifyReleaseResources
+          )
+          if ! ./gradlew "${TASKS[@]}" --no-daemon --console=plain --max-workers=1 \
+              "-Dorg.gradle.jvmargs=${GRADLE_OPTS_CI}" \
+              "-Dkotlin.daemon.jvmargs=${KOTLIN_DAEMON_OPTS_CI}" 2>&1 | tee "$RUNNER_TEMP/gradle-test.log"; then
+            python3 - "$RUNNER_TEMP/gradle-test.log" <<'PY'
+          import re, sys
+          lines = open(sys.argv[1], errors="replace").read().splitlines()
+          picked = []
+          for idx, line in enumerate(lines):
+              if re.search(r'^(e: |> Task .* FAILED|.*FAILED$|.*AssertionError|Caused by:|FAILURE:|ERROR:)', line):
+                  picked.append(line.strip())
+              elif line.strip() == "* What went wrong:":
+                  picked.extend(l.strip() for l in lines[idx:idx+6] if l.strip())
+          seen, uniq = set(), []
+          for p in picked:
+              if p not in seen:
+                  seen.add(p); uniq.append(p)
+          for i in range(0, min(len(uniq), 40), 5):
+              chunk = " | ".join(h.replace("%", "%25") for h in uniq[i:i+5])
+              print(f"::error::{chunk[:1800]}")
+          if not uniq:
+              print("::error::" + " | ".join(l.strip() for l in lines[-15:])[:1800])
+          PY
+            exit 1
+          fi
+
+      - name: Run ExamSIDE isolation & ES5 script checks
+        run: node tools/test-exam-isolation.mjs
+
+      - name: Verify merged manifests across all 6 variants
+        run: |
+          python3 - <<'PY'
+          import glob, re, sys, xml.etree.ElementTree as ET
+          NS = "{http://schemas.android.com/apk/res/android}"
+          gradle = open("app/build.gradle.kts", encoding="utf-8").read()
+          base_vc = int(re.search(r'^\s*versionCode\s*=\s*([0-9]+)', gradle, re.M).group(1))
+          zui_offset = int(re.search(r'zuiVersionCodeOffset\s*=\s*([0-9_]+)', gradle).group(1).replace("_", ""))
+          zui_vc = base_vc + zui_offset
+          expected = [
+              ("nitepadSpotifyRelease", "com.nitepad", True, base_vc),
+              ("nitepadNospotifyRelease", "com.nitepad", False, base_vc),
+              ("notepadSpotifyRelease", "com.nitepad.notepad", True, base_vc),
+              ("notepadNospotifyRelease", "com.nitepad.notepad", False, base_vc),
+              ("notepadZuiSpotifyRelease", "com.zui.notes", True, zui_vc),
+              ("notepadZuiNospotifyRelease", "com.zui.notes", False, zui_vc),
+          ]
+          for variant, pkg, has_spotify, exp_vc in expected:
+              hits = glob.glob(f"app/build/intermediates/merged_manifests/{variant}/**/AndroidManifest.xml", recursive=True)
+              assert hits, f"Missing merged manifest for {variant}"
+              root = ET.parse(hits[0]).getroot()
+              got_pkg = root.attrib.get("package")
+              assert got_pkg == pkg, f"{variant}: package={got_pkg} expected={pkg}"
+              got_vc = root.attrib.get(f"{NS}versionCode")
+              assert got_vc == str(exp_vc), f"{variant}: versionCode={got_vc} expected={exp_vc}"
+              raw = open(hits[0], encoding="utf-8").read()
+              assert f'android:authorities="{pkg}.fileprovider"' in raw, f"{variant}: missing fileprovider authority"
+              assert f'android:authorities="{pkg}.documents"' in raw, f"{variant}: missing documents authority"
+              assert ("SpotifyPlaybackService" in raw) == has_spotify, f"{variant}: SpotifyPlaybackService mismatch (expected={has_spotify})"
+              assert ("FOREGROUND_SERVICE_MEDIA_PLAYBACK" in raw) == has_spotify, f"{variant}: MEDIA_PLAYBACK mismatch"
+              assert "android.intent.action.WEB_SEARCH" in raw, f"{variant}: missing WEB_SEARCH query"
+              assert "android.media.action.IMAGE_CAPTURE" in raw, f"{variant}: missing IMAGE_CAPTURE query"
+              assert "QuickNoteTileService" in raw, f"{variant}: missing QuickNoteTileService"
+              print(f"::notice::Manifest OK: {variant} -> {pkg} (vc={got_vc}, spotify={has_spotify})")
+          PY
+
+      - name: Read app version
+        id: ver
+        run: |
+          VERSION_NAME=$(grep -oP '^\s*versionName\s*=\s*"\K[^"]+' app/build.gradle.kts | head -n 1)
+          VERSION_CODE=$(grep -oP '^\s*versionCode\s*=\s*\K[0-9]+' app/build.gradle.kts | head -n 1)
+          ZUI_OFFSET=$(grep -oP 'zuiVersionCodeOffset\s*=\s*\K[0-9_]+' app/build.gradle.kts | tr -d '_' | head -n 1)
+          [ -n "$VERSION_NAME" ] && [ -n "$VERSION_CODE" ] || { echo "::error::Failed to parse versionName/versionCode"; exit 1; }
+          ZUI_VERSION_CODE=$((VERSION_CODE + ${ZUI_OFFSET:-0}))
+          echo "name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+          echo "zui_code=$ZUI_VERSION_CODE" >> "$GITHUB_OUTPUT"
+          echo "::notice::Tests passed for Nitepad ${VERSION_NAME} (${VERSION_CODE}, ZUI ${ZUI_VERSION_CODE})"
+
+      - name: Upload unit test report on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: unit-test-report
+          path: app/build/reports/tests/testNitepadSpotifyDebugUnitTest/
+          if-no-files-found: ignore
+    outputs:
+      version_name: ${{ steps.ver.outputs.name }}
+      version_code: ${{ steps.ver.outputs.code }}
+      zui_version_code: ${{ steps.ver.outputs.zui_code }}
+
+  lint:
+    name: Android Lint (advisory)
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Locate sdkmanager & accept licenses
+        run: |
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          SDKM=$(find "$SDK/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -n 1 || true)
+          yes | "$SDKM" --licenses > /dev/null 2>&1 || true
+      - name: Run Android Lint (debug) & summarize
+        run: |
+          set +e
+          ./gradlew :app:lintNitepadSpotifyDebug --no-daemon --console=plain \
+            "-Dorg.gradle.jvmargs=${GRADLE_OPTS_CI}" 2>&1 | tee "$RUNNER_TEMP/lint.log"
+          RC=${PIPESTATUS[0]}
+          REPORT=$(find app/build/reports -name 'lint-results-nitepadSpotifyDebug.xml' 2>/dev/null | head -n 1 || true)
+          if [ -n "$REPORT" ] && [ -f "$REPORT" ]; then
+            python3 - "$REPORT" "$RC" <<'PY' || echo "::warning::Lint report summary failed"
+          import html, re, sys, xml.etree.ElementTree as ET
+          raw = open(sys.argv[1], "r", encoding="utf-8", errors="replace").read()
+          raw = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", " ", raw)
+          raw = re.sub(r"&#(?:x0*[0-8bcef]|0*[0-8]|1[124-9]|2[0-9]|3[01]);", " ", raw, flags=re.I)
+          items = []
+          try:
+              root = ET.fromstring(raw)
+              for i in root.findall("issue"):
+                  loc = i.find("location")
+                  where = f"{loc.attrib.get('file','?')}:{loc.attrib.get('line','?')}" if loc is not None else "?"
+                  items.append((i.attrib.get("severity", ""), i.attrib.get("id", "?"), where, i.attrib.get("message", "")))
+          except Exception:
+              for m in re.finditer(r'<issue\b([^>]*)>(.*?)</issue>', raw, re.S):
+                  attrs, body = m.group(1), m.group(2)
+                  get = lambda k: (re.search(k + r'="([^"]*)"', attrs) or [None, ""])[1]
+                  lm = re.search(r'<location\b[^>]*file="([^"]*)"(?:[^>]*line="([^"]*)")?', body)
+                  where = f"{lm.group(1)}:{lm.group(2) or '?'}" if lm else "?"
+                  items.append((get("severity"), get("id"), where, html.unescape(get("message"))))
+          fatals = [x for x in items if x[0] == "Fatal"]
+          errs = [x for x in items if x[0] == "Error"]
+          warns = [x for x in items if x[0] == "Warning"]
+          print(f"::notice::Lint summary (rc={sys.argv[2]}): {len(fatals)} fatal, {len(errs)} error, {len(warns)} warning")
+          for sev, iid, where, msg in (fatals + errs)[:10]:
+              where = where.split("/Nitepad/")[-1]
+              msg = msg.replace("\n", " ").replace("%", "%25")[:220]
+              print(f"::warning::[Lint {sev} {iid}] {where} - {msg}")
+          PY
+          else
+            TAIL=$(tail -n 12 "$RUNNER_TEMP/lint.log" | tr '\n' ' ' | cut -c1-1200)
+            echo "::warning::Lint XML not generated (rc=$RC): $TAIL"
+          fi
+
+  build-apk:
+    name: Build & verify release APKs (${{ matrix.brand }}-${{ matrix.edition }})
+    needs: test
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        brand: [nitepad, notepad, notepadZui]
+        edition: [spotify, nospotify]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Install Android SDK, build-tools, NDK, and CMake
+        run: |
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          SDKM=$(find "$SDK/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -n 1 || true)
+          yes | "$SDKM" --licenses > /dev/null 2>&1 || true
+          "$SDKM" --install "platforms;android-36" "build-tools;35.0.0" "ndk;27.0.12077973" "cmake;3.22.1"
+
+      - name: Configure release signing
+        id: signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
+            cat > keystore.properties <<EOF
+          storeFile=$RUNNER_TEMP/release.jks
+          storePassword=$KEYSTORE_PASSWORD
+          keyAlias=$KEY_ALIAS
+          keyPassword=$KEY_PASSWORD
+          EOF
+            echo "mode=private" >> "$GITHUB_OUTPUT"
+          else
+            echo "mode=public" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Assemble release APKs (per-ABI + universal, ART baseline profile)
+        run: |
+          set -o pipefail
+          BRAND="${{ matrix.brand }}"
+          EDITION="${{ matrix.edition }}"
+          BRAND_CAP="${BRAND^}"
+          EDITION_CAP="${EDITION^}"
+          TASK=":app:assemble${BRAND_CAP}${EDITION_CAP}Release"
+          ARGS=(
+            --no-daemon --console=plain
+            "-Dorg.gradle.jvmargs=${GRADLE_OPTS_CI}"
+            -PsplitApks=true
+            -PincludeArtProfile=true
+          )
+          if [ "${{ steps.signing.outputs.mode }}" = "public" ]; then
+            ARGS+=(-PusePublicSigning=true)
+          fi
+          if ! ./gradlew "$TASK" "${ARGS[@]}" 2>&1 | tee "$RUNNER_TEMP/gradle-build.log"; then
+            python3 - "$RUNNER_TEMP/gradle-build.log" <<'PY'
+          import re, sys
+          lines = open(sys.argv[1], errors="replace").read().splitlines()
+          picked = []
+          for idx, line in enumerate(lines):
+              if re.search(r'^(e: |> Task .* FAILED|.*error:|FAILED:|FAILURE:|Caused by:)', line):
+                  picked.append(line.strip())
+              elif line.strip() == "* What went wrong:":
+                  picked.extend(l.strip() for l in lines[idx:idx+6] if l.strip())
+          seen, uniq = set(), []
+          for p in picked:
+              if p not in seen:
+                  seen.add(p); uniq.append(p)
+          for i in range(0, min(len(uniq), 40), 5):
+              chunk = " | ".join(h.replace("%", "%25") for h in uniq[i:i+5])
+              print(f"::error::{chunk[:1800]}")
+          if not uniq:
+              print("::error::" + " | ".join(l.strip() for l in lines[-15:])[:1800])
+          PY
+            exit 1
+          fi
+
+      - name: Stage & verify APKs
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          chmod +x tools/verify-apk.sh
+          BRAND="${{ matrix.brand }}"
+          EDITION="${{ matrix.edition }}"
+          EDITION_CAP="${EDITION^}"
+          VARIANT="${BRAND}${EDITION_CAP}"
+          V="${{ needs.test.outputs.version_name }}"
+          C="${{ needs.test.outputs.version_code }}"
+          MODE="${{ steps.signing.outputs.mode }}"
+          OUT="app/build/outputs/apk/${VARIANT}/release"
+          ls -lh "$OUT/"
+          echo "$MODE" > "dist/.signing-mode-${BRAND}-${EDITION}"
+
+          case "$BRAND" in
+            notepad)
+              PKG="com.nitepad.notepad"
+              LABEL="Notepad"
+              FILE_BRAND="notepad"
+              ;;
+            notepadZui)
+              PKG="com.zui.notes"
+              LABEL="Notepad"
+              FILE_BRAND="notepad-zui"
+              C="${{ needs.test.outputs.zui_version_code }}"
+              ;;
+            *)
+              PKG="com.nitepad"
+              LABEL="Nitepad"
+              FILE_BRAND="nitepad"
+              ;;
+          esac
+
+          for ABI in arm64-v8a armeabi-v7a x86_64 universal; do
+            SRC="$OUT/app-${BRAND}-${EDITION}-${ABI}-release.apk"
+            if [ ! -f "$SRC" ] && [ -f "$OUT/app-${ABI}-${BRAND}-${EDITION}-release.apk" ]; then
+              SRC="$OUT/app-${ABI}-${BRAND}-${EDITION}-release.apk"
+            fi
+            if [ ! -f "$SRC" ]; then
+              SRC=$(find "$OUT" -maxdepth 1 -name "*${ABI}*.apk" | head -n 1 || true)
+            fi
+            DST="dist/${FILE_BRAND}-${V}-${EDITION}-${ABI}.apk"
+            [ -n "$SRC" ] && [ -f "$SRC" ] || { echo "::error::Missing APK for ${ABI} under $OUT (found: $(ls "$OUT"))"; exit 1; }
+            cp "$SRC" "$DST"
+            EXP_ABIS="$ABI"
+            [ "$ABI" = "universal" ] && EXP_ABIS="arm64-v8a,armeabi-v7a,x86_64"
+            VARGS=(
+              --package "$PKG"
+              --label "$LABEL"
+              --version-code "$C"
+              --abis "$EXP_ABIS"
+              --signed
+              --expect-profile
+            )
+            if [ "$EDITION" = "spotify" ]; then
+              VARGS+=(--expect-spotify)
+            else
+              VARGS+=(--forbid-spotify)
+            fi
+            if [ "$MODE" = "public" ]; then
+              VARGS+=(--expected-sha256 "$PUBLIC_CERT_SHA256")
+            fi
+            tools/verify-apk.sh "$DST" "${VARGS[@]}"
+          done
+          ls -lh dist/
+
+      - name: Clean up temporary keystore
+        if: always()
+        run: rm -f keystore.properties "$RUNNER_TEMP/release.jks"
+
+      - name: Upload release APK artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: apk-release-${{ matrix.brand }}-${{ matrix.edition }}
+          path: dist/
+          include-hidden-files: true
+
+  publish:
+    name: Package & publish release
+    needs: [test, build-apk]
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: apk-release-*
+          path: dist
+          merge-multiple: true
+
+      - name: Generate checksums & combined artifact
+        run: |
+          set -euo pipefail
+          MODE_FILE=$(find dist -maxdepth 1 -name '.signing-mode-*' | head -n 1 || true)
+          MODE=$([ -n "$MODE_FILE" ] && cat "$MODE_FILE" || echo "public")
+          echo "SIGNING_MODE=$MODE" >> "$GITHUB_ENV"
+          rm -f dist/.signing-mode*
+          COUNT=$(find dist -maxdepth 1 -name '*.apk' | wc -l | tr -d ' ')
+          [ "$COUNT" -eq 24 ] || { echo "::error::Expected 24 APKs (6 variants x 4 ABIs), got $COUNT"; ls -la dist; exit 1; }
+          (cd dist && LC_ALL=C sha256sum *.apk > SHA256SUMS.txt)
+          ls -lh dist/
+          cat dist/SHA256SUMS.txt
+          while read -r sum file; do
+            sz=$(wc -c < "dist/$file" | tr -d ' ')
+            echo "::notice::ASSET $file | ${sz} B | sha256=${sum}"
+          done < dist/SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: nitepad-${{ needs.test.outputs.version_name }}-apk
+          path: dist/
+
+      - name: Publish or populate GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V="${{ needs.test.outputs.version_name }}"
+          C="${{ needs.test.outputs.version_code }}"
+          ZC="${{ needs.test.outputs.zui_version_code }}"
+          EXPLICIT_TAG="${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.release_tag }}"
+          TAG="${EXPLICIT_TAG:-v${V}}"
+
+          write_notes() {
+            local out="$1"
+            cat > "$out" <<EOF
+          ## Nitepad ${TAG} (versionCode ${C})
+
+          Nitepad ships in **six verified variants** (built on [xnotes-android](https://github.com/shardulvs/xnotes-android) by Shardul Vikram Singh, MIT License): **Nitepad**, **Notepad** (side-by-side \`com.nitepad.notepad\`, updates \`v1.2.2\` Notepad in place), and **Notepad (ZUI ID)** (\`com.zui.notes\`, see signing note below), each **With Spotify** or **Without Spotify**. Both Notepad brands use the \`Notepad\` app name and golden-yellow adaptive notepad icon.
+
+          ### Variants & Downloads
+
+          | Variant | Package ID | Most phones & tablets (64-bit ARM, recommended) | All devices (universal) | Older 32-bit ARM | Chromebooks / x86_64 |
+          | --- | --- | --- | --- | --- | --- |
+          | **Nitepad · With Spotify** | \`com.nitepad\` | \`nitepad-${V}-spotify-arm64-v8a.apk\` | \`nitepad-${V}-spotify-universal.apk\` | \`nitepad-${V}-spotify-armeabi-v7a.apk\` | \`nitepad-${V}-spotify-x86_64.apk\` |
+          | **Nitepad · Without Spotify** | \`com.nitepad\` | \`nitepad-${V}-nospotify-arm64-v8a.apk\` | \`nitepad-${V}-nospotify-universal.apk\` | \`nitepad-${V}-nospotify-armeabi-v7a.apk\` | \`nitepad-${V}-nospotify-x86_64.apk\` |
+          | **Notepad · With Spotify** *(recommended)* | \`com.nitepad.notepad\` | \`notepad-${V}-spotify-arm64-v8a.apk\` | \`notepad-${V}-spotify-universal.apk\` | \`notepad-${V}-spotify-armeabi-v7a.apk\` | \`notepad-${V}-spotify-x86_64.apk\` |
+          | **Notepad · Without Spotify** *(recommended)* | \`com.nitepad.notepad\` | \`notepad-${V}-nospotify-arm64-v8a.apk\` | \`notepad-${V}-nospotify-universal.apk\` | \`notepad-${V}-nospotify-armeabi-v7a.apk\` | \`notepad-${V}-nospotify-x86_64.apk\` |
+          | **Notepad (ZUI ID) · With Spotify** | \`com.zui.notes\` | \`notepad-zui-${V}-spotify-arm64-v8a.apk\` | \`notepad-zui-${V}-spotify-universal.apk\` | \`notepad-zui-${V}-spotify-armeabi-v7a.apk\` | \`notepad-zui-${V}-spotify-x86_64.apk\` |
+          | **Notepad (ZUI ID) · Without Spotify** | \`com.zui.notes\` | \`notepad-zui-${V}-nospotify-arm64-v8a.apk\` | \`notepad-zui-${V}-nospotify-universal.apk\` | \`notepad-zui-${V}-nospotify-armeabi-v7a.apk\` | \`notepad-zui-${V}-nospotify-x86_64.apk\` |
+
+          Checksums for all 24 APKs are in \`SHA256SUMS.txt\`.
+
+          - **Requirements:** Android 8.0+ (API 26–36).
+          - **Side-by-side & switching:** **Nitepad** (\`com.nitepad\`) and **Notepad** (\`com.nitepad.notepad\`) install side by side and upgrade cleanly from \`v1.2.2\`–\`v1.9.0\`. Pick **\`arm64-v8a\`** (or **\`universal\`**) on modern Android phones & tablets — \`x86_64\` is only for Intel/AMD Chromebooks and emulators (installing the wrong ABI shows *"package appears to be invalid"*). Within each package ID, **With Spotify** and **Without Spotify** switch in place without losing notes or settings.
+          - **Important note on \`notepad-zui\` (\`com.zui.notes\`):** \`notepad-zui\` uses \`versionCode ${ZC}\` (above stock Lenovo Notepad's \`66050139+\`) so it does not trigger \`INSTALL_FAILED_VERSION_DOWNGRADE\` (*"package appears to be invalid"*). However, Android also requires an in-place update to be signed with the **exact same private key** as the installed app. Because stock Lenovo Notepad is signed by Lenovo/ZUK, \`notepad-zui\` still cannot update it in place on unrooted tablets (Android rejects it with \`INSTALL_FAILED_UPDATE_INCOMPATIBLE\`, even after \`adb shell pm uninstall --user 0 com.zui.notes\`). It installs when stock \`com.zui.notes\` is completely removed (e.g. via root or on a ROM without it) or on a rooted device with signature verification disabled (e.g. LSPosed + CorePatch). On unrooted Lenovo tablets, use \`notepad-${V}-*.apk\` instead.
+          - **Without Spotify:** Removes Spotify UI entries, \`SpotifyPlaybackService\`, and the \`FOREGROUND_SERVICE_MEDIA_PLAYBACK\` and \`WAKE_LOCK\` permissions.
+          EOF
+
+            if [ "$SIGNING_MODE" = "private" ]; then
+              cat >> "$out" <<EOF
+
+          **Signing:** Signed with the repository's private release keystore (APK Signature Scheme v2 + v3).
+          EOF
+            else
+              cat >> "$out" <<EOF
+
+          **Signing:** Signed (APK Signature Scheme v2 + v3) with the public keystore in \`app/signing/dev-public.p12\` (SHA-256 \`42:97:EB:D2:0E:A9:5D:3A:82:CB:4D:D0:23:1A:3D:4D:C8:BA:74:DE:38:0F:50:3C:26:0C:46:5A:55:1E:2D:4C\`). Because that key is public, only download APKs from this repository's GitHub Releases and verify them against \`SHA256SUMS.txt\`.
+          EOF
+            fi
+
+            cat >> "$out" <<EOF
+
+          ### What's in ${TAG} (build ${C}) — Final Release
+          - **Mock Tests — Answer Key, Solutions & lag-free option selection (build 87):**
+            - **Zero-lag inline option selection:** Removed the forced \`offsetWidth\`/\`getBoundingClientRect\` reflow, 520×520 px ripple animation, animated \`box-shadow\`, and \`filter: grayscale\` transitions; switched option cards to \`contain: layout style paint\` with strictly GPU-composited \`transform\`/\`opacity\` transitions, cached root accent variables, diffed DOM writes, deduplicated WebView syncs, and removed bottom-bar layout churn on tap.
+            - **Reliable two-stage Answer Key checking:** Auto-checks all missing keys after submit (attempted first, then skipped) with live streaming progress. Combines widened SSR parsing (non-heading labels, lowercase/colon-less/numbered options, text matching, numerical ranges, and bounded Next.js \`__NEXT_DATA__\` / \`self.__next_f\` script payloads anchored to the question ID) with an offscreen cookie-sharing WebView fallback and explicit **Verify** / **Re-check** banners on Cloudflare prompts.
+            - **Complete, readable Solutions:** Fixed the reveal-mode non-heading extraction bug, widened accordion/toggle expansion without toggling open \`<details>\` closed, fixed content-based answer/explanation change detection, forced a clean reload from the scrubbed live view on the same URL, hid post-solution social clutter, and added inline green/red option highlighting with \`Correct · Yours\` / \`Correct\` / \`Your answer\` badges plus a **Solution ↓** jump button.
+            - **Clear Gained / Lost breakdown & key editor:** Added a 4-tile **Net / Gained (+X) / Lost (−Y) / Skipped** scoreboard to Summary and Answer Key, signed \`gained\`/\`lost\` marks and color-coded \`Yours\` vs \`Correct\` pills, a compact Verdict Card in Solutions, and a tap-to-edit **Set key** dialog (\`A–D\` and numeric values/ranges).
+          - **Smooth Mock Test animations & 5 UX upgrades (build 86):**
+            - **Polished inline MCQ selection:** Instant \`pointerdown\` press-down feedback (auto-cancelled on scroll/drag), zero-latency optimistic toggle for single- and multi-MCQ reconciled by Kotlin (\`syncSelectedOptionsToWebView\`), GPU-composited spring sliding left accent bar (\`::before\`), radial tap ripple (\`@keyframes npOptRip\`), animated letter-chip highlight, light native haptic tick, and \`prefers-reduced-motion\` support.
+            - **Fluid native transitions:** Smooth 220 ms question reveal (fade + subtle 8 dp settle), animated loading/paused/error/Cloudflare overlays, damped-spring 2 dp answered-progress rail, animated bottom response bar & selected-answer pill, smooth timer color interpolation + gentle final-60 s pulse, scrim fade + horizontal edge slide on the palette drawer, spring press-scale & animated colors on buttons/chips/tiles/keypad/fallback pills, \`AnimatedContent\` transitions across Hub/Instructions/Runner/Review and tabs, and animated score/subject/trend bars in Analysis.
+            - **5 new Mock Test tools:** **Option elimination** (subtle \`×\` strikethrough button on inline options; long-press on fallback \`A–D\` pills; tapping selects & restores), **live per-question timer pill** (amber at 3 min, red at 5 min) + **tap-to-hide main timer**, persisted **\`A−\` / \`A+\` question text size** (85%–150%, tap \`%\` to reset), **palette quick filters** (\`All\` / \`Left\` / \`Marked\` with counts), and **1-tap \`Retry wrong & skipped\`** drill on Analysis.
+          - **Cleaner live Mock Tests & direct inline option selection (build 85):**
+            - Hides ExamSIDE's **Check answer**, \`Show/View Answer\`, \`View Solution\`, \`<details>\`, bookmark/report/share/icon-only buttons, accuracy chips, and non-heading answer blocks during live mock tests so only the question and options appear (post-submit **Solutions** review continues to expand everything normally).
+            - MCQ options (\`A–D\`) are now **selectable directly on the option list itself** (across buttons, radio labels, nested \`<div>\` cards, and 2×2 grids). Capture-phase event guards block ExamSIDE's own grading/reveal handlers while keeping native scrolling smooth, sync selections through the origin-checked \`MockExamBridge.onOptionToggle\` bridge with neutral accent highlighting, hide the redundant bottom \`A / B / C / D\` bar when all 4 options bind (automatically falling back when fewer than 4 bind, such as image-only options), and keep the native numeric keypad for numerical questions.
+          - **Build 84 Mock Test loading & Exam Shield reliability fix:** Fixes the build 83 regression where some ExamSIDE questions stayed hidden or timed out under fail-closed isolation. Adds semantic \`<header>\`/\`<a>\` card-anchor support, wider JEE badge/shift matching, CSS-hidden & adjacent responsive-duplicate handling, pre-stem soft-stop protection, a 3-tier fail-closed isolation pipeline (with strict anchorless \`<article>\`/\`<main>\` fallback), synchronous \`evaluateJavascript\` payload decoding, progressive 12 s post-finish / 22 s pre-finish watchdogs, stuck-load recovery on resume/pane switch, a 1-tap **Open ExamSIDE** button on Cloudflare checks (pauses cleanly and opens the home page, never the question URL), subtle monospace diagnostics on isolation errors, ripple-free overlay scrims, and smarter Exam Shield display/accessibility heuristics to avoid false blocks on tablets (private OEM displays) and Android 8–11.
+          - **Strict 1-question-per-slot Mock Tests (75 Q JEE Main):** Rebuilt \`EXAM_MODE_JS\` and \`MockExamSession\` to guarantee strictly **1 question** per slot across both nested-card and flat-sibling ExamSIDE layouts, with unified LCA boundary slicing, support for \`Integer\`, bare \`Numerical\`, and \`Match List\` badges (without false cuts on prose words), debounced \`MutationObserver\` hydration re-enforcement, Cloudflare challenge detection, and fail-closed isolation (never falls back to revealing \`document.body\` with Q2–Q4 or answers).
+          - **Exam Shield (anti-automation & integrity protection):**
+            - Pre-exam readiness card on the instructions screen blocking start on active split-screen/PiP, external or virtual capture displays, attached debuggers, or known UI-automation accessibility services (with quick **Open settings** shortcuts and re-check).
+            - Active-exam protections scoped strictly to Mock Tests: \`FLAG_SECURE\` (blocks screenshots/screen recording), Android 12+ \`setHideOverlayWindows(true)\` and \`filterTouchesWhenObscured\`, Google Assistant/Gemini \`onProvideAssistData\`/\`onProvideAssistContent\` clearing, WebView content-capture & accessibility-data-sensitive hardening, blocked copy/selection/drag/context-menu/shortcuts, blocked **Quick Search** while running (still works everywhere else), and delayed spoiler DOM scrubbing (reloaded cleanly in Solutions).
+            - Synthetic/obscured touch rejection, wall-clock drift detection, behavioral answering-cadence monitoring (rapid-fire bursts and robotic uniform timing), and an on-demand 2-step human check (press-and-hold + quick arithmetic).
+            - Tamper-evident SHA-256 hash-chained **Exam Shield Integrity** report saved with each attempt (JSON v3, backwards-compatible with v2) and shown in post-exam **Analysis** and shared summaries.
+            - *Honest security limit:* Client-side defenses stop automated AI/UI-agent bots, screen-capture scrapers, assistant overlays, and copy/paste on standard devices, but no offline open-source APK can block a second physical camera or a rooted/modified OS.
+          - **8 Mock Test themes + live swatch picker:** Expanded Mock Tests themes to **ExamSIDE** (default), **App**, **NTA CBT**, **Paper Sepia**, **Midnight Ink**, **Emerald**, **Amber Slate**, and **High Contrast** — each adapting to Light, Dark, and OLED appearances with optional soft sheet tints (\`Sepia\` / \`High Contrast\`) and a ring-free 2-column live swatch picker accessible from the hub, runner, and review bars.
+          - **Prominent xnotes credit, Quick Note shortcuts, pen integration & camera:** Dedicated **Credits** card in **About** crediting [xnotes-android](https://github.com/shardulvs/xnotes-android) by Shardul Vikram Singh (MIT License); **Quick Note** Quick Settings tile; dynamic launcher shortcuts; **Photo Note** + \`TakePicture\` \`rememberSaveable\` fix + camera queries; \`ACTION_SEND\` \`image/*\` import; **Open settings** fallback; and all 6 package variants (\`nitepad\`, \`notepad\`, \`notepadZui\` × \`spotify\`/\`nospotify\`).
+          - **Post-mock solution review:** Auto-expanded answers and explanations by default in **Solutions**, with explicit marks gained/lost/partial/skipped/pending shown on every tile and header badge.
+
+          Full details are in [\`CHANGELOG.md\`](https://github.com/HrM322/Nitepad/blob/main/CHANGELOG.md).
+          EOF
+          }
+
+          if [ -n "$EXPLICIT_TAG" ]; then
+            write_notes "$RUNNER_TEMP/notes.md"
+            FLAGS=(--title "Nitepad ${TAG}" --notes-file "$RUNNER_TEMP/notes.md" --target "$GITHUB_SHA")
+            if [ "${{ inputs.prerelease }}" = "true" ]; then
+              FLAGS+=(--prerelease)
+            else
+              FLAGS+=(--latest)
+            fi
+            if REL_ID=$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" --jq '.id' 2>/dev/null) && [ -n "$REL_ID" ]; then
+              gh api -X PATCH "repos/${GITHUB_REPOSITORY}/git/refs/tags/${TAG}" \
+                -f sha="$GITHUB_SHA" -F force=true >/dev/null
+              gh release upload "$TAG" dist/* --clobber
+              IS_PRE="false"
+              MAKE_LATEST="true"
+              if [ "${{ inputs.prerelease }}" = "true" ]; then
+                IS_PRE="true"
+                MAKE_LATEST="false"
+              fi
+              gh api -X PATCH "repos/${GITHUB_REPOSITORY}/releases/${REL_ID}" \
+                -f tag_name="$TAG" \
+                -f target_commitish="$GITHUB_SHA" \
+                -f name="Nitepad ${TAG}" \
+                -F body=@"$RUNNER_TEMP/notes.md" \
+                -F draft=false \
+                -F prerelease="$IS_PRE" \
+                -f make_latest="$MAKE_LATEST" >/dev/null
+            else
+              gh release create "$TAG" dist/* "${FLAGS[@]}"
+            fi
+          else
+            DRAFT_ID=$(gh api "repos/${GITHUB_REPOSITORY}/releases" --jq ".[] | select(.draft and .tag_name == \"${TAG}\") | .id" | head -n 1 || true)
+            if [ -n "$DRAFT_ID" ]; then
+              write_notes "$RUNNER_TEMP/notes.md"
+              gh release upload "$TAG" dist/* --clobber
+              gh release edit "$TAG" --notes-file "$RUNNER_TEMP/notes.md" --target "$GITHUB_SHA"
+              echo "::notice::Uploaded APKs to draft release ${TAG}"
+            fi
+          fi

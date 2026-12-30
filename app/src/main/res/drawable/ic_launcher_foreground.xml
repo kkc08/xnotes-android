@@ -1,17 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Launcher icon foreground: the broad-nib X on its slab, the slab's top faces lit. -->
+<!-- Launcher icon foreground: the extruded Nitepad N in mint over midnight indigo. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
     <path
-        android:fillColor="#FF4A34B0"
-        android:pathData="M32.292,41.354L44.292,57.354L32.292,73.354L38.292,73.354L51.383,66.809L56.292,73.354L62.292,73.354L75.708,66.646L63.708,50.646L75.708,34.646L69.708,34.646L56.617,41.191L51.708,34.646L45.708,34.646Z" />
+        android:fillColor="#FF3B2FA3"
+        android:pathData="M37,37L45.5,37L59,61L59,37L67,37L67,74L58.5,74L45,50L45,74L37,74ZM67,74L58.5,74L62.5,71L71,71ZM58.5,74L45,50L49,47L62.5,71ZM45,74L37,74L41,71L49,71Z" />
     <path
-        android:fillColor="#FF8D73FF"
-        android:pathData="M45.708,34.646L32.292,41.354L38.292,41.354L51.708,34.646ZM69.708,34.646L56.617,41.191L56.739,41.354L62.292,41.354L75.708,34.646Z" />
+        android:fillColor="#FF7B73FF"
+        android:pathData="M59,61L59,37L63,34L63,58ZM37,74L37,37L41,34L41,71Z" />
     <path
-        android:fillColor="#FFFF6B9A"
-        android:pathData="M51.708,34.646L38.292,41.354L50.292,57.354L38.292,73.354L51.708,66.646L54.484,62.944L62.292,73.354L75.708,66.646L63.708,50.646L75.708,34.646L62.292,41.354L59.516,45.056Z" />
+        android:fillColor="#FF4AE8A8"
+        android:pathData="M41,34L49.5,34L63,58L63,34L71,34L71,71L62.5,71L49,47L49,71L41,71Z" />
 </vector>

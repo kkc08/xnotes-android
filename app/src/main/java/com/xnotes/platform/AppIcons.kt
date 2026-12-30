@@ -47,6 +47,7 @@ object AppIcons {
             set(app, icon.alias, PackageManager.COMPONENT_ENABLED_STATE_ENABLED)
             (AppIcon.entries.map { it.alias } + retired.keys).filter { it != icon.alias && isOn(app, it) }
                 .forEach { set(app, it, PackageManager.COMPONENT_ENABLED_STATE_DISABLED) }
+            AppShortcuts.publish(app)
         }
     }
 

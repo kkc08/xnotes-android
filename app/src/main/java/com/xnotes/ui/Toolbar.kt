@@ -45,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -84,10 +85,17 @@ fun Toolbar(
     onAddStickers: () -> Unit,
     onClosePane: (() -> Unit)? = null,
     onOpenSplitPicker: (() -> Unit)? = null,
+    onAskAiCrop: (() -> Unit)? = null,
+    onOpenAiHistory: (() -> Unit)? = null,
     onImportTemplate: () -> Unit = {},
     onInsertAudio: () -> Unit = {},
     onRecordAudio: () -> Unit = {},
     onTakePhoto: () -> Unit = {},
+    examSideOpen: Boolean = false,
+    onToggleExamSide: (() -> Unit)? = null,
+    spotifyOpen: Boolean = false,
+    spotifyRunning: Boolean = false,
+    onToggleSpotify: (() -> Unit)? = null,
 ) {
     // The five stroke tools use the designed vector drawables (res/drawable/ic_stroke_*),
     // tinted at the call site like every other icon; the rest use the built-in line set.
@@ -112,15 +120,42 @@ fun Toolbar(
     )
     var configForTool by remember { mutableStateOf<Tool?>(null) }
     var switcherIndex by remember { mutableStateOf<Int?>(null) }
-    // Pinned outside the scrolling strip, so closing a split pane is always one tap away.
+    // Pinned outside the scrolling strip, so ExamSIDE, Spotify, and closing a split pane are always one tap away.
     ToolbarFrame(
         trailing = {
+            onAskAiCrop?.let {
+                ToolbarIcon(XnotesIcons.aiSparkle, "Ask AI (Crop)") { it() }
+            }
+            onOpenAiHistory?.let {
+                ToolbarIcon(XnotesIcons.clock, "AI Chats") { it() }
+            }
             onOpenSplitPicker?.let {
                 ToolbarIcon(XnotesIcons.plus, "Split screen") { it() }
                 BarEndGap()
             }
-            onClosePane?.let {
-                ClosePaneButton(it)
+            if (onToggleExamSide != null || onToggleSpotify != null || onClosePane != null) {
+                if (onToggleExamSide != null || onToggleSpotify != null) {
+                    Rule()
+                    onToggleExamSide?.let {
+                        ToolbarIcon(
+                            XnotesIcons.graduationCap,
+                            stringResource(R.string.examside),
+                            active = examSideOpen,
+                            onClick = it,
+                        )
+                    }
+                    onToggleSpotify?.let {
+                        ToolbarIcon(
+                            XnotesIcons.spotify,
+                            stringResource(R.string.spotify),
+                            active = spotifyOpen,
+                            hint = if (spotifyRunning && !spotifyOpen) stringResource(R.string.spotify_running_hint) else null,
+                            badgeColor = if (spotifyRunning && !spotifyOpen) spotifyAccent(LocalPalette.current.isDark) else null,
+                            onClick = it,
+                        )
+                    }
+                }
+                onClosePane?.let { ClosePaneButton(it) }
                 BarEndGap()
             }
         },
@@ -367,6 +402,7 @@ internal fun ToolbarIcon(
     enabled: Boolean = true,
     hint: String? = null,
     shortcut: String? = null,
+    badgeColor: Color? = null,
     onClick: () -> Unit,
 ) {
     val palette = LocalPalette.current
@@ -392,8 +428,15 @@ internal fun ToolbarIcon(
                 Modifier
                     .size(bar.circle)
                     .drawBehind {
-                        if (!active) return@drawBehind
-                        if (bead) drawGlassBead(Offset.Zero, size, circle, palette.isDark) else drawCircle(circle)
+                        if (active) {
+                            if (bead) drawGlassBead(Offset.Zero, size, circle, palette.isDark) else drawCircle(circle)
+                        }
+                        if (badgeColor != null && !active) {
+                            val r = 3.5.dp.toPx()
+                            val center = Offset(size.width - r * 1.15f, r * 1.15f)
+                            drawCircle(palette.panel.toComposeColor(), radius = r + 1.2.dp.toPx(), center = center)
+                            drawCircle(badgeColor, radius = r, center = center)
+                        }
                     },
                 contentAlignment = Alignment.Center,
             ) {

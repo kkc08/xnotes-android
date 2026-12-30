@@ -64,7 +64,7 @@ picture is a package (§1, Packages): a ZIP file named like `night-sky.xtemplate
 
 ### Where it will be used
 
-Notebook apps such as xnotes, a handwriting notebook for Android, import the file into a template
+Notebook apps such as Nitepad, a handwriting notebook for Android, import the file into a template
 library. The template is drawn beneath handwriting on pages of any size and orientation (A4,
 Letter, A5, a tablet screen, portrait or landscape) and on light or dark paper. Every parameter
 becomes a control: a length or number becomes a slider, and a colour parameter a row of colours.

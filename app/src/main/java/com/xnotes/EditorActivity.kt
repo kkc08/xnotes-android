@@ -1,6 +1,8 @@
 package com.xnotes
 
 import com.xnotes.ui.glass.glassSource
+import android.app.KeyguardManager
+import android.app.assist.AssistContent
 import android.content.Context
 import android.content.Intent
 import android.hardware.display.DisplayManager
@@ -60,23 +62,29 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.foundation.focusable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -89,6 +97,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -110,8 +119,20 @@ import com.xnotes.ui.theme.LocalPalette
 import com.xnotes.ui.theme.XnotesTheme
 import com.xnotes.ui.theme.toComposeColor
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** Which companion web pane is currently docked beside the open note. */
+private enum class CompanionPane { EXAMSIDE, MOCK_TEST, SPOTIFY }
+
+/** Held outside [CompanionSplitLayout] so ratio/side persist across Home switches while being read only in layout/gesture phases. */
+@Stable
+private class CompanionSplitState {
+    var ratio by mutableFloatStateOf(0.44f)
+    var leading by mutableStateOf(true)
+}
 
 /** Minimum time the Classic icon's launch loader stays up, so its animation is seen even when the session restores at once. */
 private const val MIN_LOADER_MS = 600L
@@ -157,26 +178,41 @@ class EditorActivity : ComponentActivity() {
     // cutout); this activity just applies it to the window. Fullscreen draws edge to edge and lets
     // the swipe-in transient bars overlay (no resize), non-fullscreen insets under the bars.
     private var editor: Editor? = null
-    // A PDF or markdown file handed to us by another app ("Open with" / Share); consumed once the editor is ready.
-    private var pendingImport by mutableStateOf<Uri?>(null)
+    // An inbound note-creation request, shared plain text, or file handed to us by another app; consumed once ready.
+    private var pendingAction by mutableStateOf<com.xnotes.ui.IncomingNoteAction?>(null)
+    private var pendingActionSeq by mutableStateOf(0)
+    // True only when opened from the lock screen via ACTION_CREATE_NOTE until the user unlocks; keeps existing notes hidden.
+    private var lockedQuickNote by mutableStateOf(false)
     // Whether the editor has composed; the first frame, and with it the system splash, waits for it.
     private var launched = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        com.xnotes.platform.FontCatalog.init(this)
-        com.xnotes.platform.TemplateLibrary.init(this)
-        com.xnotes.ui.AudioPlayback.init(this)
-        com.xnotes.ui.AudioRecording.init(this)
         setTheme(com.xnotes.R.style.Theme_Xnotes) // leave the launch theme behind
+        enableHighRefreshRate()
         applyFullscreen(!deviceHasDisplayCutout(this)) // provisional; reconciled once the editor loads prefs
         // The intent that started the task comes back whenever Android rebuilds it, from a saved state
         // or from Recents after the process died or the app was updated; it was handled the first time.
         val rebuilt = savedInstanceState != null || (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
-        if (!rebuilt) pendingImport = importUri(intent)
-        // An editor that a destroyed activity left behind may still be saving. This activity's is
-        // built once that is done; on a cold start nothing is pending and the content is set at once.
+        // Drop showWhenLocked immediately for every normal launch so existing notes stay behind the lock screen.
+        applyLockScreenPolicy(if (rebuilt) null else intent)
+        if (!rebuilt) {
+            parseIncomingAction(intent)?.let {
+                pendingAction = it
+                pendingActionSeq++
+            }
+        }
+        // Run synchronous disk/asset catalog initialization off the main thread and wait for any
+        // retiring editor's pending save before composing the UI.
+        val app = applicationContext
         lifecycleScope.launch {
+            withContext(Dispatchers.IO) {
+                com.xnotes.platform.FontCatalog.init(app)
+                com.xnotes.platform.TemplateLibrary.init(app)
+                com.xnotes.ui.AudioPlayback.init(app)
+                com.xnotes.ui.AudioRecording.init(app)
+                runCatching { com.xnotes.platform.AppShortcuts.publish(app) }
+            }
             com.xnotes.ui.RetiredEditors.inProcess.await()
             compose()
         }
@@ -219,8 +255,13 @@ class EditorActivity : ComponentActivity() {
                                 ed,
                                 fullscreen = ed.fullscreen,
                                 onToggleFullscreen = ed::toggleFullscreen,
-                                importUri = pendingImport,
-                                onImportConsumed = { pendingImport = null },
+                                incomingAction = pendingAction,
+                                incomingActionSeq = pendingActionSeq,
+                                onIncomingActionConsumed = { pendingAction = null },
+                                lockedQuickNote = lockedQuickNote,
+                                onRequestUnlock = ::requestUnlockThen,
+                                onBindMockSession = { activeMockSession = it },
+                                onMockVisibleChanged = { mockExamWindowVisible = it },
                             )
                             SideEffect { launched = true }
                         }
@@ -240,10 +281,46 @@ class EditorActivity : ComponentActivity() {
         }
     }
 
+    private var activeMockSession: com.xnotes.ui.mock.MockExamSession? = null
+    private var mockExamWindowVisible: Boolean = false
+
+    private fun isExamShieldLocked(): Boolean =
+        mockExamWindowVisible && activeMockSession?.isSecurityLocked == true
+
+    private fun isExamShieldRunning(): Boolean =
+        mockExamWindowVisible && activeMockSession?.isActivelyRunning == true
+
+    override fun onProvideAssistData(data: Bundle?) {
+        if (isExamShieldLocked()) {
+            data?.clear()
+            return
+        }
+        super.onProvideAssistData(data)
+    }
+
+    override fun onProvideAssistContent(outContent: AssistContent?) {
+        if (isExamShieldLocked()) {
+            outContent?.webUri = null
+            outContent?.clipData = null
+            outContent?.structuredData = null
+            return
+        }
+        super.onProvideAssistContent(outContent)
+    }
+
     // Stylus side-button keys (Bluetooth/USI pens report the button only this way) are caught here,
     // before Compose focus routing, so the controller sees both press and release regardless of
     // which view holds focus. Other keys fall through to the normal dispatch.
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (isExamShieldRunning()) {
+            val blockedReason = com.xnotes.ui.mock.MockExamSecurityProbe.blockedExamKeyReason(event)
+            if (blockedReason != null) {
+                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                    activeMockSession?.onSecurityKey(blockedReason)
+                }
+                return true
+            }
+        }
         // The pen writes in whichever pane has the focus, so its button keys go to that pane too.
         if (editor?.active?.onStylusButtonKey(event) == true) return true
         if (editor?.active?.onVolumeKey(event) == true) return true
@@ -264,6 +341,13 @@ class EditorActivity : ComponentActivity() {
     // so the view tree never opens a touch target and the whole stroke is dropped. Rewrite them
     // here, the last point they are intact, and dispatch normally. A no-op on every other device.
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (isExamShieldRunning() && ev.actionMasked != MotionEvent.ACTION_CANCEL) {
+            val verdict = com.xnotes.ui.mock.MockExamSecurityProbe.inspectTouch(ev)
+            if (verdict != com.xnotes.ui.mock.TouchVerdict.OK) {
+                activeMockSession?.onSecurityTouch(verdict)
+                return true
+            }
+        }
         StylusButtonLatch.clicks.onTouch(ev) // a side-button press with the pen tip down is a hold, never a click
         val standard = standardPenAction(ev.actionMasked)
         if (standard < 0 || ev.getToolType(0) != MotionEvent.TOOL_TYPE_STYLUS) {
@@ -278,22 +362,98 @@ class EditorActivity : ComponentActivity() {
         }
     }
 
-    // A file arriving while we're already running: singleTask reuses this instance via onNewIntent.
+    // A note action or file arriving while we're already running: singleTask reuses this instance via onNewIntent.
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        importUri(intent)?.let { pendingImport = it }
+        applyLockScreenPolicy(intent)
+        parseIncomingAction(intent)?.let {
+            pendingAction = it
+            pendingActionSeq++
+        }
     }
 
-    // The PDF or markdown uri carried by an inbound VIEW ("Open with") or SEND ("Share") intent, else null.
-    private fun importUri(intent: Intent?): Uri? = when (intent?.action) {
-        // Only the import filters take VIEW, but a task started by another build's filters keeps its intent.
-        Intent.ACTION_VIEW -> intent.data?.takeIf { (intent.type ?: runCatching { contentResolver.getType(it) }.getOrNull()) in IMPORT_TYPES }
-        Intent.ACTION_SEND ->
-            if (intent.type in IMPORT_TYPES)
-                IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
-            else null
-        else -> null
+    private fun isDeviceLocked(): Boolean =
+        runCatching { getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true }.getOrDefault(false)
+
+    private fun setLockScreenVisibility(allow: Boolean) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(allow)
+            setTurnScreenOn(allow)
+        }
+    }
+
+    private fun clearLockScreenMode() {
+        lockedQuickNote = false
+        setLockScreenVisibility(false)
+    }
+
+    private fun applyLockScreenPolicy(intent: Intent?) {
+        val allowLocked = com.xnotes.ui.IncomingNoteIntent.isCreateNoteAction(intent?.action) && isDeviceLocked()
+        lockedQuickNote = allowLocked
+        setLockScreenVisibility(allowLocked)
+    }
+
+    private fun syncLockScreenMode() {
+        if (lockedQuickNote && !isDeviceLocked()) clearLockScreenMode()
+    }
+
+    private fun requestUnlockThen(after: () -> Unit) {
+        if (!isDeviceLocked()) {
+            clearLockScreenMode()
+            after()
+            return
+        }
+        val km = getSystemService(KeyguardManager::class.java)
+        if (km == null) {
+            clearLockScreenMode()
+            after()
+            return
+        }
+        km.requestDismissKeyguard(
+            this,
+            object : KeyguardManager.KeyguardDismissCallback() {
+                override fun onDismissSucceeded() {
+                    clearLockScreenMode()
+                    after()
+                }
+            },
+        )
+    }
+
+    private fun parseIncomingAction(intent: Intent?): com.xnotes.ui.IncomingNoteAction? {
+        if (intent == null) return null
+        val data = intent.data
+        val stream = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+        val mime = com.xnotes.ui.IncomingNoteIntent.normalizeMime(intent.type)
+        val resolvedDataMime = if (mime == null && data != null) {
+            runCatching { contentResolver.getType(data) }.getOrNull()
+        } else null
+        val resolvedStreamMime = if (mime == null && stream != null) {
+            runCatching { contentResolver.getType(stream) }.getOrNull()
+        } else null
+        val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT)
+            ?: intent.getStringExtra(Intent.EXTRA_TITLE)
+            ?: intent.getStringExtra(com.xnotes.ui.IncomingNoteIntent.EXTRA_GMS_NAME)
+        val extraText = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
+        val useStylus = intent.getBooleanExtra(com.xnotes.ui.IncomingNoteIntent.EXTRA_USE_STYLUS_MODE, false)
+        return com.xnotes.ui.IncomingNoteIntent.classify(
+            action = intent.action,
+            mimeType = intent.type,
+            dataUri = data?.toString(),
+            dataScheme = data?.scheme,
+            resolvedDataMime = resolvedDataMime,
+            dataDisplayName = data?.let { displayNameOf(contentResolver, it) },
+            streamUri = stream?.toString(),
+            streamScheme = stream?.scheme,
+            resolvedStreamMime = resolvedStreamMime,
+            streamDisplayName = stream?.let { displayNameOf(contentResolver, it) },
+            subject = subject,
+            extraText = extraText,
+            useStylusMode = useStylus,
+            defaultSharedTitle = getString(R.string.shared_note_default),
+            defaultNoteTitle = getString(R.string.untitled),
+        )
     }
 
     // uiMode is in configChanges, so a system dark/light flip lands here instead of recreating us.
@@ -301,12 +461,18 @@ class EditorActivity : ComponentActivity() {
         super.onConfigurationChanged(newConfig)
         val night = newConfig.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK
         editor?.onSystemDarkModeChanged(night == android.content.res.Configuration.UI_MODE_NIGHT_YES)
+        if (mockExamWindowVisible) {
+            activeMockSession?.refreshSecurityEnvironment(isInMultiWindowMode, isInPictureInPictureMode)
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (!hasFocus) StylusButtonLatch.releaseKey() // a held pen key's key-up may not come back to this window
-        if (hasFocus && editor?.fullscreen == true) applyFullscreen(true) // re-hide transient bars after they swipe in
+        if (hasFocus) {
+            syncLockScreenMode()
+            if (editor?.fullscreen == true) applyFullscreen(true) // re-hide transient bars after they swipe in
+        }
     }
 
     override fun onPause() {
@@ -319,14 +485,16 @@ class EditorActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    // Playback never goes on with xnotes off screen; a split window that only lost focus is still on it.
+    // Playback never goes on with Nitepad off screen; a split window that only lost focus is still on it.
     override fun onStart() {
         super.onStart()
+        syncLockScreenMode()
         editor?.returnedToApp()
     }
 
     override fun onStop() {
         super.onStop()
+        if (!isDeviceLocked()) clearLockScreenMode()
         com.xnotes.ui.AudioPlayback.pause()
         // The last moment Android lets a foreground service start, which a PDF's export runs under.
         editor?.leftApp()
@@ -359,6 +527,29 @@ class EditorActivity : ComponentActivity() {
         }
     }
 
+    /** Prefers the highest refresh-rate display mode matching the current physical resolution (90/120/144 Hz). */
+    private fun enableHighRefreshRate() {
+        runCatching {
+            val currentDisplay = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                display
+            } else {
+                @Suppress("DEPRECATION")
+                windowManager.defaultDisplay
+            } ?: return
+            val active = currentDisplay.mode ?: return
+            val best = currentDisplay.supportedModes
+                .filter { it.physicalWidth == active.physicalWidth && it.physicalHeight == active.physicalHeight }
+                .maxByOrNull { it.refreshRate } ?: return
+            if (best.refreshRate > active.refreshRate + 0.5f) {
+                val attrs = window.attributes
+                if (attrs.preferredDisplayModeId != best.modeId) {
+                    attrs.preferredDisplayModeId = best.modeId
+                    window.attributes = attrs
+                }
+            }
+        }
+    }
+
     private fun applyFullscreen(fullscreen: Boolean) {
         val controller = WindowInsetsControllerCompat(window, window.decorView)
         if (fullscreen) {
@@ -376,8 +567,13 @@ private fun EditorScreen(
     editor: Editor,
     fullscreen: Boolean,
     onToggleFullscreen: () -> Unit,
-    importUri: Uri? = null,
-    onImportConsumed: () -> Unit = {},
+    incomingAction: com.xnotes.ui.IncomingNoteAction? = null,
+    incomingActionSeq: Int = 0,
+    onIncomingActionConsumed: () -> Unit = {},
+    lockedQuickNote: Boolean = false,
+    onRequestUnlock: (() -> Unit) -> Unit = { it() },
+    onBindMockSession: (com.xnotes.ui.mock.MockExamSession?) -> Unit = {},
+    onMockVisibleChanged: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
@@ -397,6 +593,45 @@ private fun EditorScreen(
     // Backstage is the root of the stack; the editor is pushed on top only when a note is open
     // (editor.noteOpen). Every launch starts on backstage.
     var backstageView by remember { mutableStateOf(com.xnotes.ui.BackstageView.HOME) }
+    val examSideSession = remember(context) { com.xnotes.ui.ExamSideSession(context) }
+    DisposableEffect(examSideSession) { onDispose { examSideSession.destroy() } }
+    val spotifySession = remember(context) {
+        if (BuildConfig.ENABLE_SPOTIFY) com.xnotes.ui.SpotifySession(context) else null
+    }
+    if (BuildConfig.ENABLE_SPOTIFY && spotifySession != null) {
+        DisposableEffect(spotifySession) { onDispose { spotifySession.destroy() } }
+    }
+    val mockExamSession = remember(context) { com.xnotes.ui.mock.MockExamSession(context) }
+    DisposableEffect(mockExamSession) {
+        onBindMockSession(mockExamSession)
+        onDispose {
+            onBindMockSession(null)
+            onMockVisibleChanged(false)
+            mockExamSession.destroy()
+        }
+    }
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(mockExamSession, lifecycleOwner) {
+        val act = context as? android.app.Activity
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_PAUSE) {
+                mockExamSession.onAppPause()
+            } else if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                mockExamSession.refreshSecurityEnvironment(
+                    act?.isInMultiWindowMode == true,
+                    act?.isInPictureInPictureMode == true,
+                )
+                mockExamSession.onAppResume()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    var activeCompanion by remember { mutableStateOf<CompanionPane?>(null) }
+    val examSideOpen = activeCompanion == CompanionPane.EXAMSIDE
+    val mockTestOpen = activeCompanion == CompanionPane.MOCK_TEST
+    val spotifyOpen = BuildConfig.ENABLE_SPOTIFY && activeCompanion == CompanionPane.SPOTIFY
+    val sidePaneState = remember { CompanionSplitState() }
     var showShareChooser by remember { mutableStateOf(false) }
     var guardAction by remember { mutableStateOf<GuardRequest?>(null) }
     var pendingAfterSave by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -742,15 +977,28 @@ private fun EditorScreen(
     }
 
     // A photo the camera app is taking, into a cache file handed to it, for the pane that asked.
-    var pendingPhoto by remember { mutableStateOf<Pair<Editor, java.io.File>?>(null) }
+    // Stored as a saveable path so activity recreation while the camera is open does not drop it.
+    var pendingPhotoPath by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingPhotoSecondary by rememberSaveable { mutableStateOf(false) }
     val takePhotoLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
-        val (pane, file) = pendingPhoto ?: return@rememberLauncherForActivityResult
-        pendingPhoto = null
+        val path = pendingPhotoPath ?: return@rememberLauncherForActivityResult
+        val isSecondary = pendingPhotoSecondary
+        pendingPhotoPath = null
+        pendingPhotoSecondary = false
+        val file = java.io.File(path)
+        val pane = (if (isSecondary) editor.secondary else null) ?: editor
         scope.launch {
             val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 (if (taken) runCatching { file.readBytes() }.getOrNull() else null).also { file.delete() }
             }
-            if (bytes == null || bytes.isEmpty()) return@launch
+            if (bytes == null || bytes.isEmpty()) {
+                if (taken) pane.say(context.getString(R.string.err_take_photo))
+                return@launch
+            }
+            if (!pane.noteOpen) {
+                pane.newNote()
+                pane.selectTool(com.xnotes.core.tools.Tool.PEN)
+            }
             if (pane.canvasOpen) pane.infinite.insertImage(bytes) else pane.insertImageAt(bytes, null)
         }
     }
@@ -761,12 +1009,35 @@ private fun EditorScreen(
             java.io.File(dir, "photo-${System.currentTimeMillis()}.jpg")
         }.getOrNull() ?: return
         val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-        pendingPhoto = pane to file
+        pendingPhotoPath = file.absolutePath
+        pendingPhotoSecondary = pane === editor.secondary
         try {
             takePhotoLauncher.launch(uri)
         } catch (_: android.content.ActivityNotFoundException) {
-            pendingPhoto = null
+            pendingPhotoPath = null
+            pendingPhotoSecondary = false
+            file.delete()
             pane.message = context.getString(R.string.err_no_camera)
+        } catch (_: SecurityException) {
+            pendingPhotoPath = null
+            pendingPhotoSecondary = false
+            file.delete()
+            pane.message = context.getString(R.string.err_no_camera)
+        }
+    }
+
+    fun startPhotoNote() {
+        activeCompanion = null
+        val launch = {
+            editor.newNote()
+            editor.selectTool(com.xnotes.core.tools.Tool.PEN)
+            takePhoto(editor)
+        }
+        if (editor.tabs.enabled || lockedQuickNote) {
+            editor.persist()
+            launch()
+        } else {
+            guarded { launch() }
         }
     }
 
@@ -787,8 +1058,8 @@ private fun EditorScreen(
     val tabs = editor.tabs
 
     /** Open a stored file in a tab; with tabs off it takes the place of what was open, asked about first. */
-    fun openTreeFile(uriStr: String) {
-        if (tabs.enabled) tabs.open(uriStr) else guardedAll { tabs.openOnly(uriStr) }
+    fun openTreeFile(uriStr: String, onShown: ((Editor) -> Unit)? = null) {
+        if (tabs.enabled) tabs.open(uriStr, onShown = onShown) else guardedAll { tabs.openOnly(uriStr, onShown = onShown) }
     }
 
     /** Open two picked files together as a split pair, focused on the first. */
@@ -809,7 +1080,8 @@ private fun EditorScreen(
 
     /** Home, every tab set aside; with tabs off in place of what was open, asked about first. */
     fun goHome() {
-        if (tabs.enabled) tabs.showHome() else guardedAll { tabs.closeAll() }
+        val show = { if (tabs.enabled) tabs.showHome() else guardedAll { tabs.closeAll() } }
+        if (lockedQuickNote) onRequestUnlock(show) else show()
     }
 
     fun stemOf(uriStr: String): String =
@@ -1066,21 +1338,166 @@ private fun EditorScreen(
         }
     }
 
-    // A PDF or markdown file opened from another app ("Open with"/Share): set up a pending import
-    // and land on the backstage so its name dialog appears, exactly like the in-app "Import PDF"
-    // button. With no folder chosen yet, fall back to App storage so the explorer renders and the
-    // note autosaves. A markdown file becomes a new note whose text it is.
-    LaunchedEffect(importUri) {
-        val src = importUri ?: return@LaunchedEffect
-        onImportConsumed() // consume once; the body has no suspend point so it runs to completion
-        val name = displayNameOf(resolver, src)
-        val markdown = runCatching { resolver.getType(src) }.getOrNull() in MARKDOWN_TYPES ||
-            name?.substringAfterLast('.', "")?.lowercase() in MARKDOWN_EXTENSIONS
-        val stem = com.xnotes.core.util.Paths.stem(name ?: "Document")
-        if (editor.browseRoot == null) editor.useInternalStorage()
-        editor.requestImport(stem, src.toString(), markdown)
-        backstageView = com.xnotes.ui.BackstageView.HOME
-        goHome()
+    var pendingTextImport by remember { mutableStateOf<com.xnotes.ui.PendingTextImport?>(null) }
+    var readingIncomingText by remember { mutableStateOf(false) }
+    var savingIncomingText by remember { mutableStateOf(false) }
+    var appendTargets by remember { mutableStateOf<List<com.xnotes.ui.AppendNoteTarget>>(emptyList()) }
+    var loadingAppendTargets by remember { mutableStateOf(false) }
+
+    // Handles inbound ACTION_CREATE_NOTE, shared plain text (ACTION_SEND text/plain),
+    // opened .txt files (ACTION_VIEW text/plain), and existing PDF/markdown imports.
+    LaunchedEffect(incomingActionSeq, incomingAction) {
+        val action = incomingAction ?: return@LaunchedEffect
+        onIncomingActionConsumed()
+        when (action) {
+            is com.xnotes.ui.IncomingNoteAction.ImportFile -> {
+                val src = Uri.parse(action.uri)
+                val name = withContext(Dispatchers.IO) { displayNameOf(resolver, src) }
+                val resolvedMime = withContext(Dispatchers.IO) {
+                    com.xnotes.ui.IncomingNoteIntent.normalizeMime(runCatching { resolver.getType(src) }.getOrNull())
+                }
+                val markdown = resolvedMime in com.xnotes.ui.IncomingNoteIntent.MARKDOWN_TYPES ||
+                    name?.substringAfterLast('.', "")?.lowercase() in com.xnotes.ui.IncomingNoteIntent.MARKDOWN_EXTENSIONS
+                val stem = com.xnotes.core.util.Paths.stem(name ?: "Document")
+                if (editor.browseRoot == null) editor.useInternalStorage()
+                editor.requestImport(stem, src.toString(), markdown)
+                backstageView = com.xnotes.ui.BackstageView.HOME
+                goHome()
+            }
+            is com.xnotes.ui.IncomingNoteAction.CreateNote -> {
+                activeCompanion = null
+                val openFresh = {
+                    editor.newNote()
+                    editor.selectTool(
+                        if (action.useStylusMode) com.xnotes.core.tools.Tool.PEN
+                        else com.xnotes.core.tools.Tool.TEXT,
+                    )
+                    if (!action.initialText.isNullOrBlank()) {
+                        editor.appendPlainText(action.initialText, separatorBlankLine = false)
+                    }
+                    if (action.launchCamera) {
+                        takePhoto(editor)
+                    }
+                }
+                if (tabs.enabled || lockedQuickNote) {
+                    editor.persist()
+                    openFresh()
+                } else {
+                    guarded { openFresh() }
+                }
+            }
+            is com.xnotes.ui.IncomingNoteAction.ImportImage -> {
+                val src = Uri.parse(action.uri)
+                val maxBytes = 32 * 1024 * 1024
+                val bytes = withContext(Dispatchers.IO) {
+                    runCatching {
+                        resolver.openInputStream(src)?.use { input ->
+                            val out = java.io.ByteArrayOutputStream()
+                            val buf = ByteArray(16 * 1024)
+                            var total = 0
+                            while (true) {
+                                val n = input.read(buf)
+                                if (n <= 0) break
+                                total += n
+                                if (total > maxBytes) return@use null
+                                out.write(buf, 0, n)
+                            }
+                            out.toByteArray()
+                        }
+                    }.getOrNull()
+                }
+                if (bytes == null || bytes.isEmpty()) {
+                    editor.say(context.getString(R.string.err_import_image))
+                } else {
+                    activeCompanion = null
+                    val openFresh = {
+                        editor.newNote()
+                        editor.selectTool(com.xnotes.core.tools.Tool.PEN)
+                        editor.insertImageAt(bytes, null)
+                        if (!action.caption.isNullOrBlank()) {
+                            editor.appendPlainText(action.caption, separatorBlankLine = true)
+                        }
+                    }
+                    if (tabs.enabled || lockedQuickNote) {
+                        editor.persist()
+                        openFresh()
+                    } else {
+                        guarded { openFresh() }
+                    }
+                }
+            }
+            is com.xnotes.ui.IncomingNoteAction.ImportText -> {
+                if (action.text != null) {
+                    pendingTextImport = com.xnotes.ui.PendingTextImport(
+                        defaultTitle = action.defaultTitle,
+                        text = action.text,
+                        fromFile = action.fromFile,
+                    )
+                } else if (action.streamUri != null) {
+                    readingIncomingText = true
+                    val loaded = try {
+                        withContext(Dispatchers.IO) { editor.readPlainText(action.streamUri) }
+                    } finally {
+                        // readingIncomingText stays checked below so Cancel aborts opening the dialog.
+                    }
+                    val stillWaiting = readingIncomingText
+                    readingIncomingText = false
+                    if (!stillWaiting) return@LaunchedEffect
+                    if (loaded == null) {
+                        editor.say(context.getString(R.string.err_import_text))
+                    } else {
+                        pendingTextImport = com.xnotes.ui.PendingTextImport(
+                            defaultTitle = action.defaultTitle,
+                            text = loaded,
+                            fromFile = action.fromFile,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(pendingTextImport, lockedQuickNote) {
+        if (pendingTextImport == null || lockedQuickNote) {
+            appendTargets = emptyList()
+            loadingAppendTargets = false
+            return@LaunchedEffect
+        }
+        loadingAppendTargets = true
+        val initial = mutableListOf<com.xnotes.ui.AppendNoteTarget>()
+        for (pane in listOfNotNull(editor, editor.secondary)) {
+            if (pane.noteOpen && !pane.canvasOpen && !pane.readOnly) {
+                initial.add(
+                    com.xnotes.ui.AppendNoteTarget(
+                        uri = pane.shownUri,
+                        title = pane.shownName ?: context.getString(R.string.untitled),
+                        subtitle = null,
+                        isOpen = true,
+                        pane = pane,
+                    ),
+                )
+            }
+        }
+        appendTargets = initial.toList()
+        val root = editor.browseRoot
+        if (root != null) {
+            val stored = withContext(Dispatchers.IO) { editor.listAppendableNotes(root) }
+            val merged = initial.toMutableList()
+            for ((entry, where) in stored) {
+                if (merged.any { t -> t.uri != null && editor.isSameDocument(t.uri, entry.documentUri) }) continue
+                merged.add(
+                    com.xnotes.ui.AppendNoteTarget(
+                        uri = entry.documentUri,
+                        title = com.xnotes.core.util.Paths.stem(entry.name),
+                        subtitle = where,
+                        isOpen = false,
+                        pane = null,
+                    ),
+                )
+            }
+            appendTargets = merged
+        }
+        loadingAppendTargets = false
     }
 
     // In fullscreen the window runs edge to edge and the swipe-in system bars are transient, so
@@ -1098,11 +1515,122 @@ private fun EditorScreen(
         val importCodeTheme = { importCodeThemeLauncher.launch(arrayOf("*/*")) }
         val importFont = { importFontLauncher.launch(arrayOf("*/*")) }
         val backup = { export: Boolean ->
-            if (export) exportSettingsLauncher.launch("xnotes-settings-${java.time.LocalDate.now()}.zip")
+            if (export) {
+                val slug = context.getString(R.string.app_name).lowercase(java.util.Locale.US)
+                exportSettingsLauncher.launch("$slug-settings-${java.time.LocalDate.now()}.zip")
+            }
             else importSettingsLauncher.launch(arrayOf("application/zip", "application/octet-stream"))
         }
+        val editorVisible = !tabs.home && (editor.noteOpen || editor.secondary?.noteOpen == true)
+        fun importExamSidePdf(stem: String, uriStr: String) {
+            if (editor.browseRoot == null) editor.useInternalStorage()
+            editor.requestImport(stem, uriStr, markdown = false)
+            if (activeCompanion == CompanionPane.EXAMSIDE) activeCompanion = null
+            backstageView = com.xnotes.ui.BackstageView.HOME
+            tabs.showHome() // match importPdfLauncher: land on Home to name the PDF without closing the open note
+        }
+        fun openNoteWith(pane: CompanionPane) {
+            activeCompanion = pane
+            val tabId = tabs.strip.current ?: tabs.strip.order.firstOrNull()
+            if (tabId != null) tabs.select(tabId)
+            else guarded { editor.newNote() }
+        }
+        val spotifyVisiblyMounted = BuildConfig.ENABLE_SPOTIFY && (
+            (!editorVisible && backstageView == com.xnotes.ui.BackstageView.SPOTIFY) ||
+                (editorVisible && spotifyOpen)
+            )
+        val mockVisible = (!editorVisible && backstageView == com.xnotes.ui.BackstageView.MOCK_TESTS) ||
+            (editorVisible && activeCompanion == CompanionPane.MOCK_TEST)
+        var hadMockVisible by remember { mutableStateOf(false) }
+        LaunchedEffect(mockVisible) {
+            onMockVisibleChanged(mockVisible)
+            val act = context as? android.app.Activity
+            if (mockVisible) {
+                hadMockVisible = true
+                mockExamSession.refreshSecurityEnvironment(
+                    act?.isInMultiWindowMode == true,
+                    act?.isInPictureInPictureMode == true,
+                )
+            } else if (hadMockVisible) {
+                // Brief debounce so Rough Sheet / expand pane transitions that flip editorVisible
+                // and activeCompanion across adjacent frames do not count as leaving the exam.
+                kotlinx.coroutines.delay(220L)
+                mockExamSession.pauseExam(recordLeave = true, leaveReason = "Switched away from Mock Tests")
+            }
+        }
+        val prefKeepAwake = remember(editor.prefsVersion) { editor.preferences.keepScreenOn }
+        val mockRunning = mockVisible && mockExamSession.isActivelyRunning
+        val mockSecure = mockVisible && mockExamSession.isSecurityLocked
+        val keepAwake = (editorVisible && prefKeepAwake) || mockRunning
+        val hostView = androidx.compose.ui.platform.LocalView.current
+        DisposableEffect(hostView, keepAwake) {
+            hostView.keepScreenOn = keepAwake
+            onDispose { hostView.keepScreenOn = false }
+        }
+        DisposableEffect(hostView, mockSecure) {
+            val act = context as? android.app.Activity
+            val win = act?.window
+            val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+            var displayListener: DisplayManager.DisplayListener? = null
+            if (mockSecure) {
+                win?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    runCatching { win?.setHideOverlayWindows(true) }
+                }
+                win?.decorView?.filterTouchesWhenObscured = true
+                val listener = object : DisplayManager.DisplayListener {
+                    private fun refresh() = mockExamSession.refreshSecurityEnvironment(
+                        act?.isInMultiWindowMode == true,
+                        act?.isInPictureInPictureMode == true,
+                    )
+                    override fun onDisplayAdded(displayId: Int) = refresh()
+                    override fun onDisplayRemoved(displayId: Int) = refresh()
+                    override fun onDisplayChanged(displayId: Int) = refresh()
+                }
+                displayListener = listener
+                runCatching {
+                    dm?.registerDisplayListener(listener, android.os.Handler(android.os.Looper.getMainLooper()))
+                }
+            }
+            onDispose {
+                if (mockSecure) {
+                    win?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        runCatching { win?.setHideOverlayWindows(false) }
+                    }
+                    win?.decorView?.filterTouchesWhenObscured = false
+                    displayListener?.let { runCatching { dm?.unregisterDisplayListener(it) } }
+                }
+            }
+        }
         Box(modifier = Modifier.fillMaxSize().padding(inner).consumeWindowInsets(contentInsets)) {
-            // BASE LAYER: backstage is the root of the stack — always present underneath.
+            if (BuildConfig.ENABLE_SPOTIFY && spotifySession != null) {
+                com.xnotes.ui.SpotifyKeepAliveHost(
+                    session = spotifySession,
+                    parked = spotifySession.started && !spotifyVisiblyMounted,
+                    onExternalStop = {
+                        spotifySession.stopAndReset()
+                        if (activeCompanion == CompanionPane.SPOTIFY) activeCompanion = null
+                        if (backstageView == com.xnotes.ui.BackstageView.SPOTIFY) {
+                            backstageView = com.xnotes.ui.BackstageView.HOME
+                        }
+                    },
+                )
+            }
+            // BASE LAYER: backstage stays composed underneath to preserve scroll state, while
+            // skipping draw commands whenever an opaque open note occludes it or during a locked quick note.
+            val deskColor = editor.palette.desk.toComposeColor()
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .drawWithContent {
+                        when {
+                            editorVisible -> Unit
+                            lockedQuickNote -> drawRect(deskColor)
+                            else -> drawContent()
+                        }
+                    },
+            ) {
             com.xnotes.ui.Backstage(
                 editor = editor,
                 view = backstageView,
@@ -1112,6 +1640,7 @@ private fun EditorScreen(
                 onImportFont = importFont,
                 onBackup = backup,
                 onImportPdf = { importPdfLauncher.launch(arrayOf("application/pdf")) },
+                onPhotoNote = { startPhotoNote() },
                 onOpenFile = { uri -> openTreeFile(uri) },
                 onPickRoot = { pickRootLauncher.launch(null) },
                 // A PDF is shared as the file it is; only a note or a canvas has a second form to offer.
@@ -1150,30 +1679,132 @@ private fun EditorScreen(
                     pendingTemplateKind = kind
                     templateFromImageLauncher.launch(arrayOf("image/*"))
                 },
+                examSide = examSideSession,
+                examSideMounted = !editorVisible,
+                onSolveWithNote = { openNoteWith(CompanionPane.EXAMSIDE) },
+                onImportExamSidePdf = ::importExamSidePdf,
+                spotify = spotifySession,
+                spotifyMounted = !editorVisible,
+                onListenWithNote = { openNoteWith(CompanionPane.SPOTIFY) },
+                mockExam = mockExamSession,
+                mockExamMounted = !editorVisible,
+                onMockRoughSheet = { openNoteWith(CompanionPane.MOCK_TEST) },
+                onOpenExamSideUrl = { url ->
+                    examSideSession.openUrl(url)
+                    backstageView = com.xnotes.ui.BackstageView.EXAMSIDE
+                },
             )
+            }
 
             // TOP LAYER: the open panes (toolbar + canvas each), pushed over backstage. Back acts on
             // the focused pane; its handlers live here so — composed after backstage — they win while
-            // a note is open.
+            // a note is open. Compose runs the last enabled handler first.
             val focused = editor.active
-            if (focused.noteOpen && !tabs.home) {
+            if (editorVisible) {
+                // With no inner editor or companion pane up, Back returns to the lock screen during a
+                // locked quick note, or goes Home (closing the pane when tabs are off) once unlocked.
+                BackHandler(enabled = activeCompanion == null && focused.editingField == null && !focused.flowEditingActive) {
+                    if (lockedQuickNote) {
+                        editor.persist()
+                        (context as? android.app.Activity)?.moveTaskToBack(true)
+                    } else if (tabs.enabled) {
+                        tabs.showHome()
+                    } else {
+                        guarded(focused) { tabs.tabIn(focused)?.let { tabs.close(listOf(it.id)) } }
+                    }
+                }
+                // While ExamSIDE is docked beside the note, Back steps through its history first, then closes the pane.
+                BackHandler(enabled = examSideOpen && focused.editingField == null && !focused.flowEditingActive) {
+                    if (examSideSession.canGoBack) examSideSession.goBack() else activeCompanion = null
+                }
+                // While a mock test is docked beside the rough sheet, Back pauses the clock and returns to the note.
+                BackHandler(enabled = mockTestOpen && focused.editingField == null && !focused.flowEditingActive) {
+                    mockExamSession.pauseExam()
+                    activeCompanion = null
+                }
+                // While Spotify is docked beside the note, Back steps through its popup/history first, then hides the pane.
+                if (BuildConfig.ENABLE_SPOTIFY && spotifySession != null) {
+                    BackHandler(enabled = spotifyOpen && focused.editingField == null && !focused.flowEditingActive) {
+                        if (spotifySession.canHandleBack) spotifySession.goBack() else activeCompanion = null
+                    }
+                }
+                // A live flow caret session ends next (flushing its typing burst).
+                BackHandler(enabled = focused.flowEditingActive) { focused.flowText.endSession() }
                 // While a text box is open, Back commits-or-dismisses it (and hides the keyboard).
                 BackHandler(enabled = focused.editingField != null) { focused.commitText() }
-                // A live flow caret session ends first (flushing its typing burst).
-                BackHandler(enabled = focused.flowEditingActive) { focused.flowText.endSession() }
-                // Otherwise Back goes Home, setting every tab aside; with tabs off it closes that pane, asking about unsaved edits.
-                BackHandler(enabled = focused.editingField == null && !focused.flowEditingActive) {
-                    if (tabs.enabled) tabs.showHome() else guarded(focused) { tabs.tabIn(focused)?.let { tabs.close(listOf(it.id)) } }
-                }
             }
 
             var splitPickerPane by remember { mutableStateOf<Editor?>(null) }
-            val actions = PaneActions(
+            var aiSheetOpen by remember { mutableStateOf(false) }
+            var aiHistoryMode by remember { mutableStateOf(false) }
+            var aiRequest by remember { mutableStateOf<com.xnotes.ui.AiRequest?>(null) }
+            var aiCropFrame by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+
+            val openAiWithText: (String) -> Unit = { txt ->
+                aiHistoryMode = false
+                aiRequest = com.xnotes.ui.AiRequest(text = txt)
+                aiSheetOpen = true
+            }
+            SideEffect {
+                editor.onAskAiText = openAiWithText
+                editor.secondary?.onAskAiText = openAiWithText
+            }
+
+            fun captureFrameForAi() {
+                val act = context as? android.app.Activity ?: return
+                val win = act.window ?: return
+                val decor = win.decorView
+                if (decor.width <= 0 || decor.height <= 0) return
+                val bmp = android.graphics.Bitmap.createBitmap(decor.width, decor.height, android.graphics.Bitmap.Config.ARGB_8888)
+                fun fallbackDraw() {
+                    runCatching {
+                        val c = android.graphics.Canvas(bmp)
+                        decor.draw(c)
+                        aiCropFrame = bmp
+                    }
+                }
+                val started = runCatching {
+                    android.view.PixelCopy.request(
+                        win,
+                        bmp,
+                        { result ->
+                            if (result == android.view.PixelCopy.SUCCESS) {
+                                aiCropFrame = bmp
+                            } else {
+                                fallbackDraw()
+                            }
+                        },
+                        android.os.Handler(android.os.Looper.getMainLooper()),
+                    )
+                }.isSuccess
+                if (!started) fallbackDraw()
+            }
+
+            val latestToggleFullscreen by rememberUpdatedState(onToggleFullscreen)
+            val spotifyStarted = BuildConfig.ENABLE_SPOTIFY && spotifySession?.started == true
+            val actions = remember(fullscreen, examSideOpen, spotifyOpen, spotifyStarted, lockedQuickNote, editor, tabs, context) {
+            PaneActions(
                 fullscreen = fullscreen,
-                onToggleFullscreen = onToggleFullscreen,
+                onToggleFullscreen = { latestToggleFullscreen() },
+                examSideOpen = examSideOpen,
+                onToggleExamSide = {
+                    val toggle = { activeCompanion = if (activeCompanion == CompanionPane.EXAMSIDE) null else CompanionPane.EXAMSIDE }
+                    if (lockedQuickNote) onRequestUnlock(toggle) else toggle()
+                },
+                spotifyOpen = spotifyOpen,
+                spotifyRunning = spotifyStarted,
+                onToggleSpotify = if (BuildConfig.ENABLE_SPOTIFY) {
+                    {
+                        val toggle = { activeCompanion = if (activeCompanion == CompanionPane.SPOTIFY) null else CompanionPane.SPOTIFY }
+                        if (lockedQuickNote) onRequestUnlock(toggle) else toggle()
+                    }
+                } else null,
                 onOpenBackstage = {
-                    backstageView = com.xnotes.ui.BackstageView.HOME
-                    goHome()
+                    val open = {
+                        backstageView = com.xnotes.ui.BackstageView.HOME
+                        if (tabs.enabled) tabs.showHome() else guardedAll { tabs.closeAll() }
+                    }
+                    if (lockedQuickNote) onRequestUnlock(open) else open()
                 },
                 // The pane's ✕ takes its tab out of the split; with tabs off it closes it, as before.
                 onClosePane = { pane ->
@@ -1181,6 +1812,12 @@ private fun EditorScreen(
                     else guarded(pane) { tabs.tabIn(pane)?.let { tabs.close(listOf(it.id)) } }
                 },
                 onOpenSplitPicker = { pane -> splitPickerPane = pane },
+                onAskAiCrop = { captureFrameForAi() },
+                onOpenAiHistory = {
+                    aiHistoryMode = true
+                    aiRequest = null
+                    aiSheetOpen = true
+                },
                 onInsertImage = { pane, at ->
                     pendingInsert = PendingInsert(pane, at)
                     insertImageLauncher.launch(arrayOf("image/*"))
@@ -1252,23 +1889,86 @@ private fun EditorScreen(
                     insertPdfLauncher.launch(arrayOf("application/pdf"))
                 },
             )
-            if (!tabs.home && (editor.noteOpen || editor.secondary?.noteOpen == true)) {
-                val keepAwake = remember(editor.prefsVersion) { editor.preferences.keepScreenOn }
-                val window = androidx.compose.ui.platform.LocalView.current
-                DisposableEffect(keepAwake) {
-                    window.keepScreenOn = keepAwake
-                    onDispose { window.keepScreenOn = false }
-                }
-                Box(Modifier.fillMaxSize()) {
+            }
+            if (editorVisible) {
+                Box(Modifier.fillMaxSize().then(SwallowTouches)) {
                     Column(Modifier.fillMaxSize()) {
-                        if (com.xnotes.ui.stripShown(tabs, editor.tray)) com.xnotes.ui.TabBar(editor, tabBar, onClose = ::closeTabs)
-                        Box(Modifier.weight(1f).fillMaxWidth()) {
-                            CompositionLocalProvider(
-                                com.xnotes.ui.LocalClosePaneLabel provides if (tabs.enabled) R.string.tab_out_of_split else R.string.close_pane,
-                            ) { SplitHost(editor, actions) }
-                        }
+                        if (!lockedQuickNote && com.xnotes.ui.stripShown(tabs, editor.tray)) com.xnotes.ui.TabBar(editor, tabBar, onClose = ::closeTabs)
+                        CompanionSplitLayout(
+                            state = sidePaneState,
+                            activeCompanion = activeCompanion,
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                            note = {
+                                CompositionLocalProvider(
+                                    com.xnotes.ui.LocalClosePaneLabel provides if (tabs.enabled) R.string.tab_out_of_split else R.string.close_pane,
+                                ) { SplitHost(editor, actions) }
+                            },
+                            companion = { companion ->
+                                when (companion) {
+                                    CompanionPane.EXAMSIDE -> com.xnotes.ui.ExamSidePane(
+                                        session = examSideSession,
+                                        compactPane = true,
+                                        onSwapSides = { sidePaneState.leading = !sidePaneState.leading },
+                                        onExpand = {
+                                            activeCompanion = null
+                                            backstageView = com.xnotes.ui.BackstageView.EXAMSIDE
+                                            goHome()
+                                        },
+                                        onClose = { activeCompanion = null },
+                                        onImportPdf = ::importExamSidePdf,
+                                        onMessage = { editor.say(it) },
+                                        mounted = true,
+                                        handleBack = false,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                    CompanionPane.MOCK_TEST -> com.xnotes.ui.mock.MockExamPane(
+                                        session = mockExamSession,
+                                        compactPane = true,
+                                        onSwapSides = { sidePaneState.leading = !sidePaneState.leading },
+                                        onExpand = {
+                                            activeCompanion = null
+                                            backstageView = com.xnotes.ui.BackstageView.MOCK_TESTS
+                                            goHome()
+                                        },
+                                        onClose = {
+                                            mockExamSession.pauseExam()
+                                            activeCompanion = null
+                                        },
+                                        onOpenExamSideUrl = { url ->
+                                            examSideSession.openUrl(url)
+                                            activeCompanion = CompanionPane.EXAMSIDE
+                                        },
+                                        onMessage = { editor.say(it) },
+                                        mounted = true,
+                                        handleBack = false,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                    CompanionPane.SPOTIFY -> if (BuildConfig.ENABLE_SPOTIFY && spotifySession != null) {
+                                        com.xnotes.ui.SpotifyPane(
+                                            session = spotifySession,
+                                            compactPane = true,
+                                            onSwapSides = { sidePaneState.leading = !sidePaneState.leading },
+                                            onExpand = {
+                                                activeCompanion = null
+                                                backstageView = com.xnotes.ui.BackstageView.SPOTIFY
+                                                goHome()
+                                            },
+                                            onClose = { activeCompanion = null },
+                                            onStopAndClose = {
+                                                spotifySession.stopAndReset()
+                                                activeCompanion = null
+                                            },
+                                            onMessage = { editor.say(it) },
+                                            mounted = true,
+                                            handleBack = false,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                    }
+                                }
+                            },
+                        )
                     }
-                    if (com.xnotes.ui.stripShown(tabs, editor.tray)) com.xnotes.ui.TabDragLayer(editor, tabBar)
+                    if (!lockedQuickNote && com.xnotes.ui.stripShown(tabs, editor.tray)) com.xnotes.ui.TabDragLayer(editor, tabBar)
                     if (editor.tray.preferencesOpen) {
                         com.xnotes.ui.PreferencesSheet(
                             editor,
@@ -1296,11 +1996,30 @@ private fun EditorScreen(
                             onDismiss = { splitPickerPane = null },
                         )
                     }
+                    aiCropFrame?.let { frame ->
+                        com.xnotes.ui.AiCropOverlay(
+                            frame = frame,
+                            onConfirm = { cropped ->
+                                aiCropFrame = null
+                                aiHistoryMode = false
+                                aiRequest = com.xnotes.ui.AiRequest(image = cropped)
+                                aiSheetOpen = true
+                            },
+                            onCancel = { aiCropFrame = null },
+                        )
+                    }
+                    if (aiSheetOpen) {
+                        com.xnotes.ui.AiAssistantSheet(
+                            request = aiRequest,
+                            showHistoryInitially = aiHistoryMode,
+                            onDismiss = { aiSheetOpen = false },
+                        )
+                    }
                 }
             }
         }
     }
-    // A PDF another app has written to since xnotes last did: which version it opens as is asked first.
+    // A PDF another app has written to since Nitepad last did: which version it opens as is asked first.
     listOfNotNull(editor, editor.secondary).forEach { pane ->
         if (pane.pdfConflict != null) {
             com.xnotes.ui.SheetDialog(
@@ -1422,6 +2141,81 @@ private fun EditorScreen(
     }
     editor.batchExport?.let { p -> PdfBatchExportDialog(p) { editor.cancelBatchExport() } }
     // Either pane may be importing: a PDF inserted into its note.
+    if (readingIncomingText) {
+        SpinnerDialog(stringResource(R.string.import_text_reading), onCancel = { readingIncomingText = false })
+    }
+    val textImport = pendingTextImport
+    if (textImport != null) {
+        com.xnotes.ui.IncomingTextImportDialog(
+            pending = textImport,
+            targets = appendTargets,
+            loadingTargets = loadingAppendTargets,
+            saving = savingIncomingText,
+            allowAppendExisting = !lockedQuickNote,
+            onDismiss = {
+                if (!savingIncomingText) pendingTextImport = null
+            },
+            onCreateNew = { chosenName ->
+                if (savingIncomingText) return@IncomingTextImportDialog
+                savingIncomingText = true
+                scope.launch {
+                    val result = try {
+                        if (editor.browseRoot == null) editor.useInternalStorage()
+                        val root = editor.browseRoot
+                        if (root == null) {
+                            null
+                        } else {
+                            withContext(Dispatchers.IO) {
+                                val rootDocId = editor.browseRootDocId(root)
+                                val created = editor.createPlainTextNoteFile(root, rootDocId, chosenName, textImport.text)
+                                created?.let { it to stemOf(it) }
+                            }
+                        }
+                    } finally {
+                        savingIncomingText = false
+                    }
+                    if (result != null) {
+                        val (createdUri, savedLabel) = result
+                        editor.refreshTree()
+                        pendingTextImport = null
+                        openTreeFile(createdUri)
+                        editor.say(context.getString(R.string.note_text_saved, savedLabel))
+                    } else {
+                        editor.say(context.getString(R.string.err_save_text_note))
+                    }
+                }
+            },
+            onAppendTo = { target ->
+                if (savingIncomingText) return@IncomingTextImportDialog
+                val livePane = target.pane
+                val matchesLive = livePane != null &&
+                    livePane.noteOpen &&
+                    !livePane.canvasOpen &&
+                    (target.uri == null || livePane.shownUri?.let { editor.isSameDocument(it, target.uri) } == true)
+                if (livePane != null && matchesLive) {
+                    tabs.tabIn(livePane)?.let { tabs.select(it.id) }
+                    val ok = livePane.appendPlainText(textImport.text)
+                    pendingTextImport = null
+                    editor.say(
+                        if (ok) context.getString(R.string.note_text_appended, target.title)
+                        else context.getString(R.string.err_append_text_note),
+                    )
+                } else if (target.uri != null) {
+                    val payload = textImport.text
+                    val targetTitle = target.title
+                    val targetUri = target.uri
+                    pendingTextImport = null
+                    openTreeFile(targetUri) { pane ->
+                        val ok = pane.appendPlainText(payload)
+                        editor.say(
+                            if (ok) context.getString(R.string.note_text_appended, targetTitle)
+                            else context.getString(R.string.err_append_text_note),
+                        )
+                    }
+                }
+            },
+        )
+    }
     val importer = editor.takeIf { it.importing } ?: editor.secondary?.takeIf { it.importing }
     // Not while it waits on which version of a changed PDF to take: that dialog stands alone.
     if (importer != null && importer.pdfVersionQuestion == null) {
@@ -1517,15 +2311,25 @@ private fun Modifier.endsPageSelection(editor: Editor): Modifier = pointerInput(
  * window. Each callback takes the pane it is acting for, because in a split there are two of them
  * and a picker's result has to come back to the one that opened it.
  */
+@Immutable
 private class PaneActions(
     val fullscreen: Boolean,
     val onToggleFullscreen: () -> Unit,
+    val examSideOpen: Boolean,
+    val onToggleExamSide: () -> Unit,
+    val spotifyOpen: Boolean,
+    val spotifyRunning: Boolean,
+    val onToggleSpotify: (() -> Unit)?,
     /** Leave for the backstage, closing every open pane. */
     val onOpenBackstage: () -> Unit,
     /** Close just this pane, leaving the other one to fill the window. */
     val onClosePane: (Editor) -> Unit,
     /** Open the note picker to launch a second note side-by-side in split screen. */
     val onOpenSplitPicker: (Editor) -> Unit,
+    /** Capture current app frame and crop a question for NVIDIA AI. */
+    val onAskAiCrop: () -> Unit,
+    /** Open saved NVIDIA AI chat history. */
+    val onOpenAiHistory: () -> Unit,
     val onInsertImage: (Editor, com.xnotes.core.geometry.Pt?) -> Unit,
     val onInsertCanvasImage: (Editor, com.xnotes.core.geometry.Pt?) -> Unit,
     /** Take a photo with the camera app and place it like an inserted picture, on the canvas when [Editor.canvasOpen]. */
@@ -1714,10 +2518,17 @@ private fun PaneBar(editor: Editor, actions: PaneActions, closable: Boolean) {
                 onInsertImage = { actions.onInsertCanvasImage(editor, null) },
                 onClosePane = onClose,
                 onOpenSplitPicker = { actions.onOpenSplitPicker(editor) },
+                onAskAiCrop = actions.onAskAiCrop,
+                onOpenAiHistory = actions.onOpenAiHistory,
                 onInsertAudio = { actions.onInsertAudio(editor) },
                 onRecordAudio = { actions.onRecordAudio(editor) },
                 onTakePhoto = { actions.onTakePhoto(editor) },
                 tabs = editor.tabs,
+                examSideOpen = actions.examSideOpen,
+                onToggleExamSide = actions.onToggleExamSide,
+                spotifyOpen = actions.spotifyOpen,
+                spotifyRunning = actions.spotifyRunning,
+                onToggleSpotify = actions.onToggleSpotify,
             )
         }
     } else {
@@ -1731,10 +2542,17 @@ private fun PaneBar(editor: Editor, actions: PaneActions, closable: Boolean) {
                 onAddStickers = actions.onAddStickers,
                 onClosePane = onClose,
                 onOpenSplitPicker = { actions.onOpenSplitPicker(editor) },
+                onAskAiCrop = actions.onAskAiCrop,
+                onOpenAiHistory = actions.onOpenAiHistory,
                 onImportTemplate = actions.onImportTemplate,
                 onInsertAudio = { actions.onInsertAudio(editor) },
                 onRecordAudio = { actions.onRecordAudio(editor) },
                 onTakePhoto = { actions.onTakePhoto(editor) },
+                examSideOpen = actions.examSideOpen,
+                onToggleExamSide = actions.onToggleExamSide,
+                spotifyOpen = actions.spotifyOpen,
+                spotifyRunning = actions.spotifyRunning,
+                onToggleSpotify = actions.onToggleSpotify,
             )
         }
     }
@@ -1894,6 +2712,7 @@ private fun EditorPane(
                             com.xnotes.ui.TextStyleBar(editor)
                             com.xnotes.ui.LongPressMenu(editor, onInsertImageAt = { c -> actions.onInsertImage(editor, c) })
                             com.xnotes.ui.FlowEditMenu(editor)
+                            com.xnotes.ui.FlowLinkChip(editor)
                             com.xnotes.ui.PdfSelectionMenu(editor)
                             com.xnotes.ui.MarkupNotePeek(editor)
                             com.xnotes.ui.MarkupMenu(editor)
@@ -1975,7 +2794,150 @@ private fun SplitDivider(
                     .clip(RoundedCornerShape(DIVIDER_LINE / 2))
                     .background(palette.border.toComposeColor()),
             )
+            Box(
+                Modifier
+                    .width(4.dp)
+                    .height(30.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(palette.textDim.toComposeColor().copy(alpha = 0.35f)),
+            )
         }
+    }
+}
+
+@Stable
+private class CompanionSplitMetrics {
+    var sideBySide by mutableStateOf(true)
+    var extentPx: Float = 0f
+}
+
+/**
+ * Lays out the note pane and optional companion pane (ExamSIDE or Spotify) plus drag divider in a
+ * single [Layout] pass. Reading [CompanionSplitState.ratio] and [CompanionSplitState.leading]
+ * strictly inside measurement avoids recomposing [EditorScreen] or the panes while dragging.
+ */
+@Composable
+private fun CompanionSplitLayout(
+    state: CompanionSplitState,
+    activeCompanion: CompanionPane?,
+    modifier: Modifier = Modifier,
+    note: @Composable () -> Unit,
+    companion: @Composable (CompanionPane) -> Unit,
+) {
+    val metrics = remember { CompanionSplitMetrics() }
+    val wideThresholdPx = with(LocalDensity.current) { 600.dp.roundToPx() }
+    val dividerPx = with(LocalDensity.current) { DIVIDER.roundToPx() }
+    Layout(
+        modifier = modifier,
+        content = {
+            Box(Modifier.fillMaxSize().clipToBounds()) { note() }
+            if (activeCompanion != null) {
+                Box(Modifier.fillMaxSize().clipToBounds().imePadding()) { companion(activeCompanion) }
+                CompanionSplitDivider(
+                    state = state,
+                    metrics = metrics,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        },
+    ) { measurables, constraints ->
+        val fullW = constraints.maxWidth
+        val fullH = constraints.maxHeight
+        val sideBySide = fullW >= wideThresholdPx && fullW >= fullH
+        val full = if (sideBySide) fullW else fullH
+        if (metrics.sideBySide != sideBySide) metrics.sideBySide = sideBySide
+        metrics.extentPx = full.toFloat()
+
+        if (measurables.size == 1) {
+            val notePlaceable = measurables[0].measure(Constraints.fixed(fullW, fullH))
+            return@Layout layout(fullW, fullH) { notePlaceable.placeRelative(0, 0) }
+        }
+
+        val clamped = state.ratio.coerceIn(0.24f, 0.76f)
+        val leading = state.leading
+        val sidePx = (full * clamped).roundToInt().coerceIn(0, full)
+        val notePx = (full - sidePx).coerceAtLeast(0)
+        val divPx = dividerPx.coerceAtMost(full)
+        val noteStart = if (leading) sidePx else 0
+        val sideStart = if (leading) 0 else notePx
+        val seam = if (leading) sidePx else notePx
+        val divStart = (seam - divPx / 2).coerceIn(0, (full - divPx).coerceAtLeast(0))
+
+        val notePlaceable = measurables[0].measure(
+            Constraints.fixed(if (sideBySide) notePx else fullW, if (sideBySide) fullH else notePx),
+        )
+        val sidePlaceable = measurables[1].measure(
+            Constraints.fixed(if (sideBySide) sidePx else fullW, if (sideBySide) fullH else sidePx),
+        )
+        val divPlaceable = measurables[2].measure(
+            Constraints.fixed(if (sideBySide) divPx else fullW, if (sideBySide) fullH else divPx),
+        )
+
+        layout(fullW, fullH) {
+            if (sideBySide) {
+                notePlaceable.placeRelative(noteStart, 0)
+                sidePlaceable.placeRelative(sideStart, 0)
+                divPlaceable.placeRelative(divStart, 0)
+            } else {
+                notePlaceable.placeRelative(0, noteStart)
+                sidePlaceable.placeRelative(0, sideStart)
+                divPlaceable.placeRelative(0, divStart)
+            }
+        }
+    }
+}
+
+/**
+ * Resizable seam between the open note and the docked ExamSIDE or Spotify pane. Shows a crisp hairline
+ * in both orientations plus a subtle pill grip; double-tapping returns to the balanced 45/55 split.
+ */
+@Composable
+private fun CompanionSplitDivider(
+    state: CompanionSplitState,
+    metrics: CompanionSplitMetrics,
+    modifier: Modifier,
+) {
+    val palette = com.xnotes.ui.theme.LocalPalette.current
+    var dragging by remember { mutableStateOf(false) }
+    val sideBySide = metrics.sideBySide
+    val minRatio = 0.24f
+    val maxRatio = 0.76f
+    val lineColor = (if (dragging) palette.accent else palette.border).toComposeColor()
+    val pillColor = (if (dragging) palette.accent else palette.textDim).toComposeColor().copy(alpha = if (dragging) 0.95f else 0.45f)
+    val lineModifier = if (sideBySide) {
+        Modifier.width(if (dragging) 2.dp else DIVIDER_LINE).fillMaxHeight()
+    } else {
+        Modifier.height(if (dragging) 2.dp else DIVIDER_LINE).fillMaxWidth()
+    }
+    val pillModifier = if (sideBySide) {
+        Modifier.width(4.dp).height(34.dp)
+    } else {
+        Modifier.width(34.dp).height(4.dp)
+    }
+    Box(
+        modifier
+            .pointerInput(Unit) { detectTapGestures(onDoubleTap = { state.ratio = 0.45f }) }
+            .pointerInput(state, metrics) {
+                var dragged = 0f
+                detectDragGestures(
+                    onDragStart = { dragging = true; dragged = state.ratio },
+                    onDragEnd = { dragging = false },
+                    onDragCancel = { dragging = false },
+                    onDrag = { change, dragAmount ->
+                        change.consume()
+                        val extent = metrics.extentPx
+                        if (extent <= 0f) return@detectDragGestures
+                        val sign = if (state.leading) 1f else -1f
+                        val along = if (metrics.sideBySide) dragAmount.x else dragAmount.y
+                        dragged = (dragged + sign * along / extent).coerceIn(minRatio, maxRatio)
+                        state.ratio = dragged
+                    },
+                )
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(lineModifier.background(lineColor))
+        Box(pillModifier.clip(RoundedCornerShape(2.dp)).background(pillColor))
     }
 }
 
@@ -2084,13 +3046,6 @@ private fun PdfBatchExportDialog(p: com.xnotes.platform.PdfBatch.Progress, onCan
 }
 
 /** Queries the storage provider for a document's user-visible file name, if available. */
-/** The types "Open with" and Share hand over for markdown, and its usual extensions. */
-private val MARKDOWN_TYPES = setOf("text/markdown", "text/x-markdown")
-private val MARKDOWN_EXTENSIONS = setOf("md", "markdown")
-
-/** What the import filters take: a PDF becomes a note on its pages, markdown a note of its text. */
-private val IMPORT_TYPES = MARKDOWN_TYPES + "application/pdf"
-
 private fun displayNameOf(resolver: android.content.ContentResolver, uri: Uri): String? = runCatching {
     resolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
         if (c.moveToFirst()) {

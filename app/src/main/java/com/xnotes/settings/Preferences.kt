@@ -226,9 +226,9 @@ data class Preferences(
     companion object {
         /** The accent a two-tone setting saved without a seed of its own has always loaded as. */
         val LEGACY_ACCENT = Rgba(0, 230, 118, 255)
-        /** Bubblegum, the default theme: the launcher icon's pink over its violet. */
-        val DEFAULT_MATERIAL_ACCENT = Rgba(255, 107, 154, 255)
-        val DEFAULT_MATERIAL_SURFACE = Rgba(122, 92, 255, 255)
+        /** Nitepad, the default theme: crisp mint over midnight indigo (matching the launcher icon). */
+        val DEFAULT_MATERIAL_ACCENT = Rgba(74, 232, 168, 255)
+        val DEFAULT_MATERIAL_SURFACE = Rgba(108, 99, 255, 255)
 
         /** The accent a single-tone setting saved without a seed of its own loads as. */
         private val SINGLE_TONE_ACCENT = Rgba(244, 67, 54, 255)

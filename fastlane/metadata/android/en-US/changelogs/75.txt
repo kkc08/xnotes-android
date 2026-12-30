@@ -1,0 +1,4 @@
+• Built-in Spotify Web Player (Made For You) in Home and split-screen beside notes.
+• Spotify account login with scoped third-party cookies, in-app OAuth popups (preserved while switching for OTP/2FA), and ExamSIDE-safe Sign out.
+• Background Spotify playback across apps and with the screen off, with Play / Pause, Next, and Stop notification controls and an on/off toggle in the menu.
+• Updated README, Spotify guide, changelog, and store metadata.

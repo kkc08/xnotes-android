@@ -1,0 +1,4 @@
+- Added prominent credit to xnotes (shardulvs/xnotes-android) in About and the Welcome screen.
+- Added Quick Note Quick Settings tile, launcher shortcuts (New note, Photo note, Text note), Photo Note in Home, image/screenshot sharing, and safer camera capture.
+- Added both Notepad package IDs (com.nitepad.notepad and com.zui.notes).
+- Added selectable ExamSIDE (default) and App themes in Mock Tests, plus auto-expanded solutions and marks gained/lost/skipped for every question.

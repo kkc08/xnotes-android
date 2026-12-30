@@ -113,6 +113,21 @@ fun TextFormatBar(editor: Editor) {
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            val activeLink = if (editor.flowEditingActive) editor.flowActiveLink() else null
+            val hasSearch = editor.flowHasSelection && editor.flowSelectedSearchText() != null
+            if (activeLink != null || hasSearch) {
+                if (activeLink != null) {
+                    BarIcon(com.xnotes.ui.icons.XnotesIcons.externalLink, stringResource(R.string.open_link)) {
+                        editor.openFlowLink(activeLink.uri)
+                    }
+                }
+                if (hasSearch) {
+                    BarIcon(com.xnotes.ui.icons.XnotesIcons.search, stringResource(R.string.quick_search)) {
+                        editor.flowQuickSearch()
+                    }
+                }
+                BarDivider()
+            }
             BarIcon(Icons.Outlined.CheckBox, stringResource(R.string.checkbox_item), active = para?.list == ListKind.CHECK, enabled = !inCell) {
                 editor.flowToggleList(ListKind.CHECK)
             }

@@ -1,7 +1,11 @@
 package com.xnotes.core.pdf
 
+import com.xnotes.core.geometry.Pt
 import com.xnotes.core.geometry.Rect
 import com.xnotes.core.text.FlowFrame
+import com.xnotes.core.text.FlowPos
+import com.xnotes.core.text.FlowRange
+import com.xnotes.core.text.Paragraph
 import com.xnotes.core.text.TextFlow
 
 /**
@@ -19,22 +23,99 @@ class PlacedLink(val page: Int, val rect: Rect, val link: TextLink, val para: In
  */
 object FlowLinks {
 
+    /** A link resolved at the caret or inside a text selection while editing. */
+    data class ActiveLink(val para: Int, val start: Int, val end: Int, val uri: String, val explicit: Boolean)
+
     /** The links of each paragraph that has any, by paragraph index. */
     fun find(flow: TextFlow): Map<Int, List<TextLink>> {
         val found = HashMap<Int, List<TextLink>>()
         for ((i, para) in flow.paragraphs.withIndex()) {
-            val linked = linkedRuns(para.runs)
-            val written = if (para.codeLang != null) {
-                emptyList()
-            } else {
-                LinkFinder.find(para.plainText()).filter { link ->
-                    !touchesCodeOrMath(para.runs, link) && linked.none { it.start < link.end && link.start < it.end }
-                }
-            }
-            val kept = (linked + written).sortedBy { it.start }
+            val kept = inParagraph(para)
             if (kept.isNotEmpty()) found[i] = kept
         }
         return found
+    }
+
+    /** All explicit and detected links inside [para], sorted by start offset. */
+    fun inParagraph(para: Paragraph): List<TextLink> {
+        val linked = linkedRuns(para.runs)
+        val written = if (para.codeLang != null) {
+            emptyList()
+        } else {
+            LinkFinder.find(para.plainText()).filter { link ->
+                !touchesCodeOrMath(para.runs, link) && linked.none { it.start < link.end && link.start < it.end }
+            }
+        }
+        return if (written.isEmpty()) linked else (linked + written).sortedBy { it.start }
+    }
+
+    /** The link touching a collapsed caret at [pos] (including either edge), or null. */
+    fun atOffset(flow: TextFlow, pos: FlowPos): ActiveLink? {
+        val para = flow.paragraphs.getOrNull(pos.para) ?: return null
+        val linked = linkedRuns(para.runs)
+        linked.firstOrNull { pos.offset in it.start..it.end }?.let {
+            return ActiveLink(pos.para, it.start, it.end, it.uri, explicit = true)
+        }
+        if (para.codeLang != null) return null
+        val written = LinkFinder.find(para.plainText()).firstOrNull { link ->
+            pos.offset in link.start..link.end &&
+                !touchesCodeOrMath(para.runs, link) &&
+                linked.none { it.start < link.end && link.start < it.end }
+        } ?: return null
+        return ActiveLink(pos.para, written.start, written.end, written.uri, explicit = false)
+    }
+
+    /** The first explicit or detected link intersecting [range], or null. */
+    fun inRange(flow: TextFlow, range: FlowRange): ActiveLink? {
+        val r = range.normalized()
+        if (r.collapsed) return atOffset(flow, r.start)
+        val lastPara = r.end.para.coerceAtMost(flow.paragraphs.lastIndex)
+        for (pi in r.start.para.coerceAtLeast(0)..lastPara) {
+            val para = flow.paragraphs[pi]
+            val from = if (pi == r.start.para) r.start.offset else 0
+            val to = if (pi == r.end.para) r.end.offset else para.length
+            if (to <= from) continue
+            val linked = linkedRuns(para.runs)
+            linked.firstOrNull { it.start < to && from < it.end }?.let {
+                return ActiveLink(pi, it.start, it.end, it.uri, explicit = true)
+            }
+            if (para.codeLang != null) continue
+            val written = LinkFinder.find(para.plainText()).firstOrNull { link ->
+                link.start < to && from < link.end &&
+                    !touchesCodeOrMath(para.runs, link) &&
+                    linked.none { it.start < link.end && link.start < it.end }
+            }
+            if (written != null) return ActiveLink(pi, written.start, written.end, written.uri, explicit = false)
+        }
+        return null
+    }
+
+    /**
+     * The address of an explicit or written-out link at page-local [local] on [pageIndex],
+     * within [slop], or null. Lets unstyled typed/pasted links open on tap without mutating text.
+     */
+    fun atPoint(flow: TextFlow, frame: FlowFrame, pageIndex: Int, local: Pt, slop: Double): String? {
+        var cachedPara = -1
+        var cachedLinks: List<TextLink> = emptyList()
+        for ((pg, line) in frame.lines) {
+            if (pg != pageIndex) continue
+            if (local.y < line.top - slop || local.y > line.bottom + slop) continue
+            val links = if (line.paraIndex == cachedPara) {
+                cachedLinks
+            } else {
+                cachedPara = line.paraIndex
+                val para = flow.paragraphs.getOrNull(line.paraIndex)
+                cachedLinks = if (para == null) emptyList() else inParagraph(para)
+                cachedLinks
+            }
+            for (link in links) {
+                val a = maxOf(link.start, line.startChar)
+                val b = minOf(link.end, line.endChar)
+                if (b <= a) continue
+                if (local.x >= line.caretX(a) - slop && local.x <= line.caretX(b) + slop) return link.uri
+            }
+        }
+        return null
     }
 
     /** The stretches of [runs] linked to an address, neighbouring runs with the same one joined. */

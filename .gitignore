@@ -22,7 +22,12 @@ output.json
 local.properties
 *.jks
 *.keystore
+*.p12
+*.pk8
+*.pem
 keystore.properties
+# Intentionally public, non-secret dev-channel keystore (never used for com.nitepad release).
+!app/signing/dev-public.p12
 
 # --- Misc ---
 .DS_Store

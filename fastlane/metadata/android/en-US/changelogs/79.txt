@@ -1,0 +1,4 @@
+- New JEE Main & Advanced Mock Tests (powered by ExamSIDE) with 5 official patterns, full-syllabus / custom-chapter / past-paper modes, spoiler-free CBT runner, 5-state palette, and split-screen rough sheet.
+- New post-mock Analysis tab: overall insights, negative-marking loss, pacing, comparison & trend chart vs previous mocks, and adaptive subject priorities (with priority-increase alerts and 1-tap drills).
+- New filterable Answer Key tab with tap-to-open live ExamSIDE Solutions.
+- Added MediaSession/MediaStyle controls so Bluetooth earbuds, lock screen, and wearables control the built-in Spotify Web Player.

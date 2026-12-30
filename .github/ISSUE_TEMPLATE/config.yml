@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: APK Install & Build Troubleshooting
+    url: https://github.com/HrM322/Nitepad/blob/main/docs/building.md#troubleshooting-apk-installation
+    about: Fixes for "package appears to be invalid", signature conflicts, and ABI selection
+  - name: ExamSIDE Questions
+    url: https://questions.examside.com/
+    about: Upstream question bank loaded by Nitepad's built-in viewer (report site/content issues there)
+  - name: Spotify Web Player
+    url: https://open.spotify.com/
+    about: Official Spotify Web Player loaded by Nitepad's embedded pane

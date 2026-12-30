@@ -1,4 +1,4 @@
-# xnotes R8 / ProGuard rules.
+# Nitepad R8 / ProGuard rules.
 #
 # Release builds run R8 (isMinifyEnabled = true). Almost everything is safe to shrink and rename:
 # the app uses no reflection, and the .xnote bundle and JSON stores key off string literals, never
@@ -26,3 +26,18 @@
 # --- PDFium JNI ---------------------------------------------------------------------------------
 # pdf_jni.cpp reads CancelToken.isCancelled by name while a render runs.
 -keepclassmembers class com.xnotes.platform.CancelToken { boolean isCancelled; }
+
+# --- WebView JavaScript bridges (Spotify observer & JEE Mock Exam reader) -----------------------
+-keepattributes JavascriptInterface,*Annotation*
+-keepclassmembers class com.xnotes.ui.SpotifyMediaBridge {
+    @android.webkit.JavascriptInterface <methods>;
+}
+-keepclassmembers class com.xnotes.ui.mock.MockExamBridge {
+    @android.webkit.JavascriptInterface <methods>;
+}
+
+# --- Strip verbose/debug logging in release builds ----------------------------------------------
+-assumenosideeffects class android.util.Log {
+    public static int v(...);
+    public static int d(...);
+}

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Themed monochrome adaptive icon layer for the Notepad brand; the launcher supplies the tint. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Sheet body with punched-out ruled lines -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M39,31.5 L69,31.5 Q74.5,31.5 74.5,37 L74.5,65 L62,77.5 L39,77.5 Q33.5,77.5 33.5,72 L33.5,37 Q33.5,31.5 39,31.5 Z M42.5,46.5 L65.5,46.5 Q67.3,46.5 67.3,48.3 Q67.3,50.1 65.5,50.1 L42.5,50.1 Q40.7,50.1 40.7,48.3 Q40.7,46.5 42.5,46.5 Z M42.5,55.2 L65.5,55.2 Q67.3,55.2 67.3,57 Q67.3,58.8 65.5,58.8 L42.5,58.8 Q40.7,58.8 40.7,57 Q40.7,55.2 42.5,55.2 Z M42.5,63.9 L56.2,63.9 Q58,63.9 58,65.7 Q58,67.5 56.2,67.5 L42.5,67.5 Q40.7,67.5 40.7,65.7 Q40.7,63.9 42.5,63.9 Z" />
+    <!-- Top binding tabs -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M43,26.5 Q45,26.5 45,28.5 L45,32 L41,32 L41,28.5 Q41,26.5 43,26.5 Z M54,26.5 Q56,26.5 56,28.5 L56,32 L52,32 L52,28.5 Q52,26.5 54,26.5 Z M65,26.5 Q67,26.5 67,28.5 L67,32 L63,32 L63,28.5 Q63,26.5 65,26.5 Z" />
+</vector>

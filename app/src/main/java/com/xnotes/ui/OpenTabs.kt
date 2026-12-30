@@ -205,10 +205,13 @@ class OpenTabs internal constructor(private val app: Editor) {
     // --- what the strip asks for ---
 
     /** Opens the file at [uri] in a tab of its own, or goes to its tab when it has one. */
-    fun open(uri: String, name: String? = null) {
+    fun open(uri: String, name: String? = null, onShown: ((Editor) -> Unit)? = null) {
         val tab = tabFor(uri) ?: newTab(uri, name ?: app.displayNameOf(uri) ?: "Document")
         resting = false
-        change(capped(strip.open(tab.id))) { leaveHomeFor(tab.id) }
+        change(capped(strip.open(tab.id))) {
+            leaveHomeFor(tab.id)
+            paneOf(tab.id)?.let { onShown?.invoke(it) }
+        }
     }
 
     /** Past [TabBudget.MAX_TABS] the least recently used tab closes, and says so; one with unsaved edits or recording is passed over. */
@@ -231,12 +234,15 @@ class OpenTabs internal constructor(private val app: Editor) {
     }
 
     /** Opens the file at [uri] in place of every tab, as with tabs off; the caller has asked about the ones on screen, and any other with unsaved edits stays. */
-    fun openOnly(uri: String, name: String? = null) {
+    fun openOnly(uri: String, name: String? = null, onShown: ((Editor) -> Unit)? = null) {
         val tab = tabFor(uri) ?: newTab(uri, name ?: app.displayNameOf(uri) ?: "Document")
         val others = strip.order.filter { it != tab.id && closesUnasked(it) }
         others.forEach { id -> tabs[id]?.uri?.let { remember(it, tabs[id]!!.name) } }
         resting = false
-        change(strip.open(tab.id).close(others)) { leaveHomeFor(tab.id) }
+        change(strip.open(tab.id).close(others)) {
+            leaveHomeFor(tab.id)
+            paneOf(tab.id)?.let { onShown?.invoke(it) }
+        }
     }
 
     /** Closes every tab, as Home does with tabs off; the caller has asked about the ones on screen, and any other with unsaved edits stays. */

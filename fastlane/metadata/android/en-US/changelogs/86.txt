@@ -1,0 +1,3 @@
+• Mock Tests: smoother inline MCQ selection (instant press feedback, optimistic toggle with Kotlin sync, spring accent bar, radial ripple, badge highlight, haptics, reduced motion).
+• Mock Tests: fluid animations for question reveals, overlays, progress rail, timer chip, sliding palette drawer, buttons/tiles, tabs, and analysis charts.
+• New UX tools: option cross-out, per-question timer pill, tap-to-hide timer, A−/A+ text size, palette quick filters, and Retry wrong & skipped.

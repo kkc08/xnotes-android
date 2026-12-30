@@ -1,6 +1,11 @@
 package com.xnotes.ui
 
+import android.app.role.RoleManager
+import android.content.Intent
 import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -39,6 +44,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,7 +62,11 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -274,6 +284,7 @@ fun PreferencesPane(
             CheckRow(stringResource(R.string.pref_start_fullscreen), editor.fullscreen) { editor.setFullscreenPref(it) }
             CheckRow(stringResource(R.string.pref_open_in_tabs), prefs.openInTabs) { update(prefs.copy(openInTabs = it)) }
             CheckRow(stringResource(R.string.pref_keep_screen_on), prefs.keepScreenOn) { update(prefs.copy(keepScreenOn = it)) }
+            DefaultNotesAppRow()
 
             HorizontalDivider(color = palette.border.toComposeColor())
             SectionTitle(stringResource(R.string.pref_input))
@@ -1102,6 +1113,82 @@ internal fun ColorCodeMenuContent(onBack: (() -> Unit)? = null, onPick: (Rgba?) 
 @Composable
 internal fun PageColorGridPopup(initial: Rgba?, onDismiss: () -> Unit, onPick: (Rgba) -> Unit) {
     ColorPickerPopup(initial = initial, recents = emptyList(), onDismiss = onDismiss, onPick = onPick)
+}
+
+@Composable
+private fun DefaultNotesAppRow() {
+    val palette = LocalPalette.current
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val roleManager = remember(context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            context.getSystemService(RoleManager::class.java)
+        } else {
+            null
+        }
+    }
+    fun queryState(): Pair<Boolean, Boolean> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE || roleManager == null) {
+            return false to false
+        }
+        val available = runCatching { roleManager.isRoleAvailable(RoleManager.ROLE_NOTES) }.getOrDefault(false)
+        val held = if (available) runCatching { roleManager.isRoleHeld(RoleManager.ROLE_NOTES) }.getOrDefault(false) else false
+        return available to held
+    }
+    var roleState by remember { mutableStateOf(queryState()) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        roleState = queryState()
+    }
+    DisposableEffect(lifecycleOwner, roleManager) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) roleState = queryState()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val (available, held) = roleState
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(stringResource(R.string.pref_default_notes_app), color = palette.text.toComposeColor(), fontSize = 14.sp)
+            Text(
+                stringResource(
+                    when {
+                        held -> R.string.pref_default_notes_app_held
+                        available -> R.string.pref_default_notes_app_hint
+                        else -> R.string.pref_default_notes_app_unavailable
+                    },
+                ),
+                color = palette.textDim.toComposeColor(),
+                fontSize = 12.sp,
+            )
+        }
+        if (available && !held && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && roleManager != null) {
+            TextButton(onClick = {
+                runCatching { launcher.launch(roleManager.createRequestRoleIntent(RoleManager.ROLE_NOTES)) }
+            }) {
+                Text(stringResource(R.string.pref_default_notes_app_set), color = palette.accent.toComposeColor())
+            }
+        } else if (!available) {
+            TextButton(onClick = {
+                val opened = runCatching {
+                    context.startActivity(
+                        Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                }.isSuccess
+                if (!opened) {
+                    runCatching {
+                        context.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }
+                }
+            }) {
+                Text(stringResource(R.string.pref_default_notes_app_open_settings), color = palette.accent.toComposeColor())
+            }
+        }
+    }
 }
 
 @Composable

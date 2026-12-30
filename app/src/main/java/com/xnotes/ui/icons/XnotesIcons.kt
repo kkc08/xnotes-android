@@ -6,6 +6,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.graphics.vector.group
 import androidx.compose.ui.unit.dp
 
 /**
@@ -270,6 +271,13 @@ object XnotesIcons {
     /** Two panes with a divider down the middle: opening a pair of files side by side. */
     val split = icon(rect(3.0, 3.0, 18.0, 18.0), "M12 3v18")
 
+    /** Four-point AI sparkle star matching Notepad's clean stroke aesthetic. */
+    val aiSparkle = icon(
+        "M12 2.5L14.2 9.2L21 11.5L14.2 13.8L12 20.5L9.8 13.8L3 11.5L9.8 9.2Z",
+        "M19 3v3",
+        "M17.5 4.5h3",
+    )
+
     // The tab menu: close every other tab, close those to the right, part a split pair, swap its sides.
     val closeOthers = icon(rect(3.0, 3.0, 18.0, 18.0), "M9 9l6 6", "M15 9l-6 6")
     val closeRight = icon("M3 12h12", "M10 7l5 5-5 5", "M20 4v16")
@@ -415,4 +423,77 @@ object XnotesIcons {
     )
     val github = icon("M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22")
     val heart = icon("M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78Z")
+
+    // Study / ExamSIDE browser (Lucide "graduation-cap" and "external-link").
+    val graduationCap = icon(
+        "M21.42 10.922a1 1 0 0 0 -0.019 -1.838L12.83 5.18a2 2 0 0 0 -1.66 0L2.6 9.08a1 1 0 0 0 0 1.832l8.57 3.908a2 2 0 0 0 1.66 0z",
+        "M22 10v6",
+        "M6 12.5V16a6 3 0 0 0 12 0v-3.5",
+    )
+    val externalLink = icon(
+        "M15 3h6v6",
+        "M10 14 21 3",
+        "M18 13v6a2 2 0 0 1 -2 2H5a2 2 0 0 1 -2 -2V8a2 2 0 0 1 2 -2h6",
+    )
+
+    // Spotify study player & desktop/mobile mode icons.
+    // Spotify mark (24x24 viewBox scaled slightly to match the 20dp optical box of the line icons).
+    val spotify: ImageVector = run {
+        val nodes = PathParser().parsePathString(
+            "M12,0 C5.4,0 0,5.4 0,12 s5.4,12 12,12 12,-5.4 12,-12 S18.66,0 12,0 z " +
+                "m5.521,17.34 c-0.24,0.359 -0.66,0.48 -1.021,0.24 -2.82,-1.74 -6.36,-2.101 -10.561,-1.141 " +
+                "-0.418,0.122 -0.779,-0.179 -0.899,-0.539 -0.12,-0.421 0.18,-0.78 0.54,-0.9 " +
+                "4.56,-1.021 8.52,-0.6 11.64,1.32 0.42,0.18 0.479,0.659 0.301,1.02 z " +
+                "m1.44,-3.3 c-0.301,0.42 -0.841,0.6 -1.262,0.3 -3.239,-1.98 -8.159,-2.58 -11.939,-1.38 " +
+                "-0.479,0.12 -1.02,-0.12 -1.14,-0.6 -0.12,-0.48 0.12,-1.021 0.6,-1.141 " +
+                "C9.6,9.9 15,10.561 18.72,12.84 c0.361,0.181 0.54,0.78 0.241,1.2 z " +
+                "m0.12,-3.36 C15.24,8.4 8.82,8.16 5.16,9.301 c-0.6,0.179 -1.2,-0.181 -1.38,-0.721 " +
+                "-0.18,-0.601 0.18,-1.2 0.72,-1.381 4.26,-1.26 11.28,-1.02 15.72,1.621 " +
+                "0.539,0.3 0.719,1.02 0.419,1.56 -0.299,0.421 -1.02,0.599 -1.559,0.3 z",
+        ).toNodes()
+        ImageVector.Builder(
+            name = "spotify",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).group(
+            pivotX = 12f,
+            pivotY = 12f,
+            scaleX = 0.84f,
+            scaleY = 0.84f,
+        ) {
+            addPath(pathData = nodes, fill = SolidColor(Color.White))
+        }.build()
+    }
+    val monitor = icon(
+        roundRect(2.0, 3.0, 20.0, 14.0, 2.0),
+        "M8 21h8",
+        "M12 17v4",
+    )
+    val smartphone = icon(
+        roundRect(5.0, 2.0, 14.0, 20.0, 2.0),
+        "M12 18h0.01",
+    )
+
+    // JEE Mock Tests icon (Lucide "clipboard-check").
+    val clipboardCheck = icon(
+        roundRect(8.0, 2.0, 8.0, 4.0, 1.0),
+        "M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2H6a2 2 0 0 1 -2 -2V6a2 2 0 0 1 2 -2h2",
+        "M9 14l2 2 4 -4",
+    )
+
+    // Exam Shield integrity icons (Lucide "shield", "shield-check", "shield-alert").
+    val shield = icon(
+        "M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z",
+    )
+    val shieldCheck = icon(
+        "M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z",
+        "m9 12 2 2 4-4",
+    )
+    val shieldAlert = icon(
+        "M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z",
+        "M12 8v4",
+        "M12 16h.01",
+    )
 }

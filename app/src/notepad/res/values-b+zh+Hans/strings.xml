@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="err_pdf_password">该 PDF 受密码保护，Notepad 无法打开。</string>
+    <string name="err_import_settings">该文件不含 Notepad 设置。</string>
+    <string name="err_not_xnotes">该文件不是 Notepad 文档。</string>
+    <string name="help_make_better">帮助改进 Notepad</string>
+    <string name="enjoying_xnotes">喜欢 Notepad？</string>
+</resources>

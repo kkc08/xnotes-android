@@ -1,0 +1,4 @@
+v1.9.1:
+• Open supported app links directly from notes: typing bare/short domains like ig.me, wa.me, t.me, youtu.be, or open.spotify.com is detected automatically (including on Enter and edit close).
+• Floating "Open in <App>" chip (with app icon and link preview) appears while editing without hiding the keyboard.
+• Added Open link to text menus, format/style bars, selected text boxes, PDF selections, and taps on unstyled links.

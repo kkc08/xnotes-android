@@ -1,64 +1,33 @@
-# Contributing to xnotes
+# Contributing
 
-Thank you for taking the time to improve xnotes.
+Thanks for taking a look at **Nitepad** (based on [xnotes](https://github.com/shardulvs/xnotes-android)). The codebase is small enough to read before changing it, and clean changes matter more than fast ones. See [docs/architecture.md](docs/architecture.md) for the repository layout, [docs/examside.md](docs/examside.md) for the ExamSIDE verification checklist, and [docs/spotify.md](docs/spotify.md) for Spotify login/background-playback checks.
 
-The rules below apply to every pull request. A poorly prepared pull request can take longer to review than the change would take to write from scratch, so pull requests that do not follow these rules may be closed without review.
+## Before you open a PR
 
-## AI-generated code
+Open an issue first for anything larger than a bug fix or typo, so we can agree on the shape before you spend time on it. For small fixes, a PR directly against `main` is fine.
 
-AI tools may be used to write code. Unreviewed AI output is not accepted.
+Keep each PR focused on one change. Do not mix formatting sweeps or unrelated refactors into a feature or fix.
 
-- The contributor must understand every line of the pull request and be able to explain any of it on request.
-- A small number of well-understood pull requests is far more useful than many unreviewed ones, each of which the maintainer would have to review alone.
-- Every pull request description must include an **AI usage** section naming the models and the environment used (for example, "Claude Opus 5.5 in Claude Code" or "Gemini in Cursor"), or stating that none were used.
+## Building
 
-## Testing
+Open the repository in Android Studio (JDK 17, Android SDK 36, and NDK for the native PDFium and Tree-sitter libraries), or run:
 
-Every pull request must state the device model, Android version and stylus the change was tested on.
-
-## Screenshots and recordings
-
-Screenshots and screen recordings are not mandatory, but they are expected wherever they make a change easier to review:
-
-- A screenshot, wherever one shows the change faster than a description.
-- A screen recording, wherever motion or interaction matters.
-- Before and after recordings, wherever the change alters existing behaviour.
-
-## Bug fixes and UI changes
-
-Bug fixes are always welcome.
-
-The maintainer is particular about the app's design. Pull requests that significantly change the UI are welcome, but they are merged only if the maintainer is satisfied with the design, and they may remain unreviewed for a long time.
-
-## Commits
-
-Commit messages follow the style of the existing history:
-
-- The title is a plain imperative sentence, with no type prefix such as `feat(toolbar):` and no trailing period.
-- Lines are wrapped at 72 columns.
-- The body explains what was wrong and why the change fixes it.
-- AI attribution goes in the pull request description only. Commits must not carry trailers such as `Generated with ...` or an AI `Co-Authored-By`.
-
-For example:
-
-```
-Reopen the wet pad layer after a rotation
-
-The pad's buffer is turned to the display once, when its layer and
-surface are made. After a rotation it stayed turned the old way, so
-panels that cannot turn a layer themselves copied it every refresh
-and the ink lagged or waited for pen up.
+```sh
+./gradlew :app:testNitepadSpotifyDebugUnitTest \
+  :app:compileNitepadSpotifyReleaseKotlin :app:compileNitepadNospotifyReleaseKotlin \
+  :app:compileNotepadSpotifyReleaseKotlin :app:compileNotepadNospotifyReleaseKotlin
+./gradlew :app:assembleNitepadSpotifyRelease :app:assembleNitepadNospotifyRelease \
+  :app:assembleNotepadSpotifyRelease :app:assembleNotepadNospotifyRelease -PusePublicSigning=true
 ```
 
-## Review and credit
+See [docs/building.md](docs/building.md) for ABI split builds, ART baseline profiles, signing setup, and `tools/verify-apk.sh`. `app/src/main/cpp` contains the C++ sources for the bundled Tree-sitter and PDFium bridges. Note that `applicationId` is `com.nitepad` for the `nitepad` brand and `com.nitepad.notepad` for the `notepad` brand (`.debug` for debug builds) while the Kotlin namespace remains `com.xnotes` to preserve JNI symbols and `.xnote`/`.xcanvas` compatibility.
 
-Review is not guaranteed. Any pull request may remain unreviewed or be closed without detailed feedback; this is not a judgement of the effort put into it.
+## Style and commits
 
-The maintainer may push changes to a pull request, squash it, or reimplement the change and close the pull request. Credit is recorded in the commit history only:
+Match the surrounding code. Keep changes direct and minimal, follow `LocalPalette` and `MaterialTheme.shapes` in Compose UI, and preserve compatibility with existing `.xnote` and `.xcanvas` files.
 
-- If most of the contributed code is kept, its commits keep the contributor as the author.
-- If the change is rewritten, the contributor is credited with a `Co-authored-by` trailer on the commit.
+Write commit messages in the imperative mood with a plain subject line (no type prefix like `feat:` or trailing period), and wrap the body at 72 characters explaining why the change was made.
 
 ## License
 
-By submitting a pull request, you agree that your contribution is licensed under the [MIT License](LICENSE).
+By contributing, you agree that your contributions will be licensed under the repository's MIT License.

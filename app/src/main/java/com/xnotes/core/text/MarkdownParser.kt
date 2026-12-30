@@ -101,8 +101,7 @@ object MarkdownParser {
             d.startsWith("http://", ignoreCase = true) || d.startsWith("https://", ignoreCase = true) ->
                 d.takeIf { it.substringAfter("://").isNotEmpty() }
             d.startsWith("mailto:", ignoreCase = true) -> d.takeIf { it.length > "mailto:".length }
-            d.startsWith("www.", ignoreCase = true) -> "https://$d"
-            else -> null
+            else -> com.xnotes.core.pdf.LinkFinder.parseBareUrl(d)
         }
     }
 

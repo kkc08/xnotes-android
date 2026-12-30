@@ -1,0 +1,2 @@
+• Mock Tests: hid "Check answer", Show/View Solution, expandable details, bookmark/report/share/icon buttons, accuracy chips, and non-heading answer blocks during live tests so only the question and options show (Solutions review still expands normally).
+• Mock Tests: tap MCQ options directly on the option list (blocks ExamSIDE grading clicks, highlights with your theme accent, hides the bottom A–D bar when all 4 bind, keeps automatic fallback & numeric keypad).

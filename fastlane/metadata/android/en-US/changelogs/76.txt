@@ -1,0 +1,4 @@
+• Release-optimized per-ABI APKs (arm64-v8a, armeabi-v7a, x86_64, universal) with v2+v3 signing and a consistent public dev key (com.nitepad.dev) for clean updates.
+• Automated APK verification (ZIP, zipalign, aapt2, 16 KB ELF, apksigner) and Android Lint in CI.
+• Spotify polish: live green dot on editor toolbars, Log in pill on narrower screens, sign-in tip banner, and smarter notification start.
+• WebView crash hardening for Spotify and ExamSIDE.

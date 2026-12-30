@@ -1,0 +1,3 @@
+• Strict 1-question isolation in JEE Mock Tests across nested & flat ExamSIDE layouts, with MutationObserver hydration guarding and fail-closed hiding (no multi-question fallback).
+• New Exam Shield anti-automation layer: FLAG_SECURE, overlay hiding, assistant suppression, copy & Quick Search locks, split-screen/display/automation checks, cadence & human verification, and SHA-256 integrity logs.
+• 8 Mock Test themes with a ring-free live swatch picker (Light, Dark & OLED).

@@ -1,0 +1,5 @@
+- Added With Spotify and Without Spotify APK editions (same package ID; switch without losing notes).
+- Fixed JEE Mock Tests crash/hang during generation with a streaming parser and guarded fetches.
+- Added difficulty levels, ExamSIDE-styled UI, Retry wrong drill, Share report, and keep-screen-awake during active tests.
+- Added ExamSIDE text zoom (70%–150%) and saved invert-colours preference.
+- Replaced the Spotify headphones icon with the Spotify logo and removed the Music badge.

@@ -35,8 +35,10 @@ import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.xnotes.core.glass.GlassTuning
 import com.xnotes.ui.theme.LocalPalette
@@ -92,16 +94,21 @@ internal fun Modifier.glass(
     val tint = if (dark) DARK_TINT else Color.White
     val hairline = if (dark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.08f)
     return this
-        .then(if (lifted) Modifier.drawBehind { drawGlassShadow(shape, shadow) } else Modifier)
+        .then(if (lifted) Modifier.drawBehind { drawGlassShadow(place.outlinePath(shape, size, layoutDirection, this).second, shadow) } else Modifier)
         .onGloballyPositioned {
             place.coords = it
-            place.moved++
+            val pos = it.positionInWindow()
+            val sz = it.size
+            if (pos != place.lastPos || sz != place.lastSize) {
+                place.lastPos = pos
+                place.lastSize = sz
+                place.moved++
+            }
         }
         .drawWithContent {
             // Read so the glass redraws aligned whenever it or its backdrop moves.
             @Suppress("UNUSED_VARIABLE") val moves = place.moved + (backdrop?.moved ?: 0)
-            val outline = shape.createOutline(size, layoutDirection, this)
-            val path = Path().apply { addOutline(outline) }
+            val (outline, path) = place.outlinePath(shape, size, layoutDirection, this)
             val src = backdrop?.coords?.takeIf { it.isAttached }
             val me = place.coords?.takeIf { it.isAttached }
             val matching = if (sheet) tuning.sheetTintMatching else tuning.tintMatching
@@ -138,9 +145,9 @@ private fun DrawScope.drawEdges(path: Path, sides: GlassSides, color: Color) {
     if (sides.bottom) drawRect(color, Offset(0f, size.height - w), Size(size.width, w))
 }
 
-/** A soft shadow outside [shape] only, so none of it darkens what shows through the glass. */
-private fun DrawScope.drawGlassShadow(shape: Shape, paint: android.graphics.Paint) {
-    val path = Path().apply { addOutline(shape.createOutline(size, layoutDirection, this@drawGlassShadow)) }.asAndroidPath()
+/** A soft shadow outside [composePath] only, so none of it darkens what shows through the glass. */
+private fun DrawScope.drawGlassShadow(composePath: Path, paint: android.graphics.Paint) {
+    val path = composePath.asAndroidPath()
     val blur = 12.dp.toPx()
     if (paint.maskFilter == null) paint.maskFilter = BlurMaskFilter(blur, BlurMaskFilter.Blur.NORMAL)
     drawIntoCanvas { c ->
@@ -180,12 +187,38 @@ internal fun DrawScope.drawGlassBead(topLeft: Offset, size: Size, fill: Color, d
     clipPath(path) { drawPath(path, rim, style = Stroke(2.5.dp.toPx())) }
 }
 
-/** Where a glass surface is and the effect it last built, kept across draws. */
+/** Where a glass surface is and the effect/path/shader it last built, reused across draws. */
 private class GlassPlace {
     var coords: LayoutCoordinates? = null
+    var lastPos: Offset = Offset.Unspecified
+    var lastSize: IntSize = IntSize.Zero
     var moved by mutableIntStateOf(0)
     private var key: Any? = null
     private var made: RenderEffect? = null
+    private var cachedShader: Any? = null
+
+    private var pathShape: Shape? = null
+    private var pathSize: Size = Size.Unspecified
+    private var pathDir: LayoutDirection? = null
+    private var pathDensity: Float = Float.NaN
+    private var cachedOutline: Outline? = null
+    private val cachedPath = Path()
+
+    fun outlinePath(shape: Shape, size: Size, dir: LayoutDirection, d: Density): Pair<Outline, Path> {
+        val existing = cachedOutline
+        if (existing != null && shape == pathShape && size == pathSize && dir == pathDir && d.density == pathDensity) {
+            return existing to cachedPath
+        }
+        val outline = shape.createOutline(size, dir, d)
+        cachedPath.reset()
+        cachedPath.addOutline(outline)
+        pathShape = shape
+        pathSize = size
+        pathDir = dir
+        pathDensity = d.density
+        cachedOutline = outline
+        return outline to cachedPath
+    }
 
     private data class Key(
         val size: Size, val radius: Float, val sides: GlassSides, val sheet: Boolean,
@@ -213,8 +246,9 @@ private class GlassPlace {
                 tintContrasting = if (sheet) t.sheetTintContrasting else t.tintContrasting,
                 dark = dark, rim = t.rim,
             )
+            val shader = (cachedShader as? android.graphics.RuntimeShader) ?: newGlassShader().also { cachedShader = it }
             android.graphics.RenderEffect.createChainEffect(
-                android.graphics.RenderEffect.createRuntimeShaderEffect(glassShader(u), "content"),
+                android.graphics.RenderEffect.createRuntimeShaderEffect(glassShader(u, shader), "content"),
                 blur,
             )
         } else {

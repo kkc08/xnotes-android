@@ -1,0 +1,4 @@
+- Added 4 APK variants: Nitepad and Notepad (renamed with a golden-yellow adaptive notepad icon), each with and without Spotify.
+- Added Quick Search on selected typed text across notes, text boxes, shapes, infinite canvases, and PDFs to search directly in your default browser.
+- Replaced white selection ring borders in Mock Tests with smooth, borderless gliding pills, tonal fills, and accent bars.
+- Fixed Mock Tests back navigation, narrow-screen night invert, dark-mode button contrast, deleted-chapter counts, and removed unused code/strings.

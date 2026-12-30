@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Original adaptive launcher foreground for the Notepad brand: crisp white lined notepad sheet
+     with top binding tabs and a folded corner, styled in a warm golden-yellow palette. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Soft amber drop shadow under the notepad sheet -->
+    <path
+        android:fillColor="#2E8F5000"
+        android:pathData="M39,33.5 L69,33.5 Q74.5,33.5 74.5,39 L74.5,67 L62,79.5 L39,79.5 Q33.5,79.5 33.5,74 L33.5,39 Q33.5,33.5 39,33.5 Z" />
+    <!-- White notepad sheet with folded bottom-right corner -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M39,31.5 L69,31.5 Q74.5,31.5 74.5,37 L74.5,65 L62,77.5 L39,77.5 Q33.5,77.5 33.5,72 L33.5,37 Q33.5,31.5 39,31.5 Z" />
+    <!-- Subtle warm header tint along the top binding edge -->
+    <path
+        android:fillColor="#FFFFF5CC"
+        android:pathData="M39,31.5 L69,31.5 Q74.5,31.5 74.5,37 L74.5,40.5 L33.5,40.5 L33.5,37 Q33.5,31.5 39,31.5 Z" />
+    <!-- Subtle crease shadow alongside the folded corner -->
+    <path
+        android:fillColor="#1F9E5A00"
+        android:pathData="M62,77.5 L59.6,77.5 L59.6,69 Q59.6,65 63.6,65 L66,65 Z" />
+    <!-- Folded bottom-right corner flap -->
+    <path
+        android:fillColor="#FFFFE082"
+        android:pathData="M62,77.5 L62,69 Q62,65 66,65 L74.5,65 Z" />
+    <!-- Three rounded amber binding tabs across the top edge -->
+    <path
+        android:fillColor="#FFD98200"
+        android:pathData="M43,27 Q45,27 45,29 L45,34.5 Q45,36.5 43,36.5 Q41,36.5 41,34.5 L41,29 Q41,27 43,27 Z M54,27 Q56,27 56,29 L56,34.5 Q56,36.5 54,36.5 Q52,36.5 52,34.5 L52,29 Q52,27 54,27 Z M65,27 Q67,27 67,29 L67,34.5 Q67,36.5 65,36.5 Q63,36.5 63,34.5 L63,29 Q63,27 65,27 Z" />
+    <!-- Ruled horizontal note lines -->
+    <path
+        android:fillColor="#FFFFB300"
+        android:pathData="M42.5,46.5 L65.5,46.5 Q67.3,46.5 67.3,48.3 Q67.3,50.1 65.5,50.1 L42.5,50.1 Q40.7,50.1 40.7,48.3 Q40.7,46.5 42.5,46.5 Z M42.5,55.2 L65.5,55.2 Q67.3,55.2 67.3,57 Q67.3,58.8 65.5,58.8 L42.5,58.8 Q40.7,58.8 40.7,57 Q40.7,55.2 42.5,55.2 Z M42.5,63.9 L56.2,63.9 Q58,63.9 58,65.7 Q58,67.5 56.2,67.5 L42.5,67.5 Q40.7,67.5 40.7,65.7 Q40.7,63.9 42.5,63.9 Z" />
+</vector>

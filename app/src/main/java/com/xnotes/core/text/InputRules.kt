@@ -213,11 +213,25 @@ object InputRules {
     }
 
     /**
+     * The address ending immediately before [pos] (ignoring trailing punctuation), as a link,
+     * when it is not linked already. Used on Enter and when ending a text-edit session.
+     */
+    fun autoLinkBefore(flow: TextFlow, pos: FlowPos): Rule? {
+        val para = flow.paragraphs.getOrNull(pos.para) ?: return null
+        if (para.codeLang != null) return null
+        val text = para.plainText()
+        if (pos.offset <= 0 || pos.offset > text.length) return null
+        return autoLinkEndingAt(para, text.take(pos.offset))
+    }
+
+    /**
      * The address the space just typed ends, as a link, when it is not one already. Trailing
      * punctuation stays out of it, so "see www.a.org. " links just the host.
      */
-    private fun autoLinkRule(para: Paragraph, before: String): Rule? {
-        val text = before.dropLast(1)
+    private fun autoLinkRule(para: Paragraph, before: String): Rule? =
+        autoLinkEndingAt(para, before.dropLast(1))
+
+    private fun autoLinkEndingAt(para: Paragraph, text: String): AutoLink? {
         val l = LinkFinder.find(text).lastOrNull() ?: return null
         if (text.substring(l.end).any { it.isWhitespace() }) return null
         var at = 0
