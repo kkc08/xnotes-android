@@ -1,4 +1,4 @@
-# Nitepad R8 / ProGuard rules.
+# xnotes R8 / ProGuard rules.
 #
 # Release builds run R8 (isMinifyEnabled = true). Almost everything is safe to shrink and rename:
 # the app uses no reflection, and the .xnote bundle and JSON stores key off string literals, never
@@ -26,6 +26,13 @@
 # --- PDFium JNI ---------------------------------------------------------------------------------
 # pdf_jni.cpp reads CancelToken.isCancelled by name while a render runs.
 -keepclassmembers class com.xnotes.platform.CancelToken { boolean isCancelled; }
+
+# --- NewPipe Extractor / Rhino ------------------------------------------------------------------
+-keep class org.mozilla.javascript.** { *; }
+-keep class org.mozilla.classfile.ClassFileWriter
+-dontwarn org.mozilla.javascript.tools.**
+-dontwarn java.beans.**
+-dontwarn jdk.dynalink.**
 
 # --- WebView JavaScript bridges (Spotify observer & JEE Mock Exam reader) -----------------------
 -keepattributes JavascriptInterface,*Annotation*

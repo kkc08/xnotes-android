@@ -1,5 +1,6 @@
 package com.xnotes.ui
 
+import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.ScrollState
@@ -11,10 +12,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -25,16 +30,19 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.GridOff
 import androidx.compose.material.icons.outlined.TableChart
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -44,14 +52,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.PopupProperties
@@ -85,9 +92,6 @@ interface SelectionMenuHost : SwatchHost {
 
     /** The text box selected on its own, which the bar offers to open and to frame. */
     fun selectedTextBox(): com.xnotes.core.model.TextItem? = null
-
-    /** Normalized typed text in the current selection for Quick Search, or null when none. */
-    fun selectedSearchText(): String? = null
 
     /** Open [selectedTextBox] for typing, arming the Text box tool. */
     fun editSelectedTextBox() {}
@@ -211,16 +215,11 @@ fun SelectionMenu(
     var boxStyleOpen by remember { mutableStateOf(false) }
     var renamingAudio by remember { mutableStateOf<com.xnotes.core.model.AudioItem?>(null) }
 
-    val context = androidx.compose.ui.platform.LocalContext.current
     val audio = host.selectedAudio()
     val crops = host.canCropSelection()
     val textBox = host.selectedTextBox()
-    val searchText = host.selectedSearchText()
-    val linkUrl = textBox?.flow?.paragraphs?.firstNotNullOfOrNull { p ->
-        com.xnotes.core.pdf.FlowLinks.inParagraph(p).firstOrNull()?.uri
-    } ?: searchText?.let { com.xnotes.core.pdf.LinkFinder.find(it).firstOrNull()?.uri }
     val barHeightPx = with(density) { 48.dp.toPx() }
-    val barWidthPx = with(density) { ((6 + (if (audio != null) 1 else 0) + (if (crops) 1 else 0) + (if (textBox != null) 2 else 0) + (if (linkUrl != null) 1 else 0) + (if (searchText != null) 1 else 0)) * 46 + 8).dp.toPx() }
+    val barWidthPx = with(density) { ((6 + (if (audio != null) 1 else 0) + (if (crops) 1 else 0) + (if (textBox != null) 2 else 0)) * 46 + 8).dp.toPx() }
     val gap = with(density) { 10.dp.toPx() }
     val centerX = ((rect.left + rect.right) / 2.0).toFloat()
     val xPx = (centerX - barWidthPx / 2f).coerceAtLeast(with(density) { 8.dp.toPx() })
@@ -250,18 +249,6 @@ fun SelectionMenu(
                 Box {
                     ActionIcon(XnotesIcons.palette, stringResource(R.string.box_style)) { boxStyleOpen = true }
                     if (boxStyleOpen) BoxStylePopup(host) { boxStyleOpen = false }
-                }
-            }
-            if (linkUrl != null) {
-                ActionIcon(XnotesIcons.externalLink, stringResource(R.string.open_link)) {
-                    com.xnotes.platform.openExternalLink(context, linkUrl)
-                    host.dismissSelectionMenu()
-                }
-            }
-            if (searchText != null) {
-                ActionIcon(XnotesIcons.search, stringResource(R.string.quick_search)) {
-                    com.xnotes.platform.openQuickWebSearch(context, searchText)
-                    host.dismissSelectionMenu()
                 }
             }
             ActionIcon(XnotesIcons.trash, stringResource(R.string.delete), shortcut = Keys.DELETE) { host.deleteSelection() }
@@ -610,9 +597,11 @@ interface LongPressMenuHost {
 
     val hasClipboardItems: Boolean
     val clipboardHasImage: Boolean
+    val hasSavedCutImages: Boolean
 
     fun pasteItemsAt(content: com.xnotes.core.geometry.Pt)
     fun pasteClipboardImageAt(content: com.xnotes.core.geometry.Pt)
+    fun pasteSavedCutImageAt(id: String, content: com.xnotes.core.geometry.Pt)
     fun dismissContextMenu()
 
     /** Release [item], so it can be selected again. */
@@ -626,26 +615,133 @@ interface LongPressMenuHost {
  */
 @Composable
 fun LongPressMenu(host: LongPressMenuHost, onInsertImageAt: (com.xnotes.core.geometry.Pt) -> Unit) {
-    val target = host.contextMenu ?: return
-    val density = LocalDensity.current
-    val xDp = with(density) { target.viewportX.toFloat().toDp() }
-    val yDp = with(density) { target.viewportY.toFloat().toDp() }
-
-    Box(modifier = Modifier.offset(xDp, yDp).size(1.dp)) {
-        DropdownMenu(expanded = true, onDismissRequest = { host.dismissContextMenu() }) {
-            val locked = target.locked
-            if (locked != null) {
-                MenuItem(stringResource(R.string.unlock), XnotesIcons.unlock) { host.unlockItem(locked); host.dismissContextMenu() }
-                return@DropdownMenu
+    val context = LocalContext.current
+    var boardPoint by remember(host) { mutableStateOf<com.xnotes.core.geometry.Pt?>(null) }
+    val target = host.contextMenu
+    if (target != null) {
+        val density = LocalDensity.current
+        val xDp = with(density) { target.viewportX.toFloat().toDp() }
+        val yDp = with(density) { target.viewportY.toFloat().toDp() }
+        Box(modifier = Modifier.offset(xDp, yDp).size(1.dp)) {
+            DropdownMenu(expanded = true, onDismissRequest = { host.dismissContextMenu() }) {
+                val locked = target.locked
+                if (locked != null) {
+                    MenuItem(stringResource(R.string.unlock), XnotesIcons.unlock) { host.unlockItem(locked); host.dismissContextMenu() }
+                } else {
+                    if (host.hasClipboardItems) {
+                        MenuItem(stringResource(R.string.paste_here), XnotesIcons.paste) {
+                            host.pasteItemsAt(target.content)
+                            host.dismissContextMenu()
+                        }
+                    }
+                    // Keep the cut-image board separate from Android's system clipboard. In
+                    // particular, "Paste image" must not silently insert only the most recent
+                    // clipboard image when the user is trying to choose from their cut history.
+                    MenuItem(stringResource(R.string.paste_image), XnotesIcons.image) {
+                        com.xnotes.platform.ImageCutBoard.importClipboardImage(context)
+                        boardPoint = target.content
+                        host.dismissContextMenu()
+                    }
+                    if (host.clipboardHasImage) {
+                        MenuItem(stringResource(R.string.paste_from_clipboard), XnotesIcons.image) {
+                            host.pasteClipboardImageAt(target.content)
+                            host.dismissContextMenu()
+                        }
+                    }
+                    MenuItem(stringResource(R.string.insert_image_ellipsis), XnotesIcons.plus) { onInsertImageAt(target.content); host.dismissContextMenu() }
+                }
             }
-            if (host.hasClipboardItems) {
-                MenuItem(stringResource(R.string.paste_here), XnotesIcons.paste) { host.pasteItemsAt(target.content); host.dismissContextMenu() }
-            }
-            if (host.clipboardHasImage) {
-                MenuItem(stringResource(R.string.paste_image), XnotesIcons.image) { host.pasteClipboardImageAt(target.content); host.dismissContextMenu() }
-            }
-            MenuItem(stringResource(R.string.insert_image_ellipsis), XnotesIcons.plus) { onInsertImageAt(target.content); host.dismissContextMenu() }
         }
+    }
+    boardPoint?.let { point ->
+        CutImageBoardDialog(
+            host = host,
+            point = point,
+            onDismiss = { boardPoint = null },
+        )
+    }
+}
+
+@Composable
+private fun CutImageBoardDialog(
+    host: LongPressMenuHost,
+    point: com.xnotes.core.geometry.Pt,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val entries = com.xnotes.platform.ImageCutBoard.entries
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.image_cut_board_title)) },
+        text = {
+            Column(Modifier.fillMaxWidth()) {
+                if (host.hasClipboardItems) {
+                    TextButton(
+                        onClick = { host.pasteItemsAt(point); onDismiss() },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(stringResource(R.string.paste_copied_selection)) }
+                }
+                if (entries.isEmpty() && com.xnotes.platform.ImageCutBoard.isLoading) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                } else if (entries.isEmpty()) {
+                    Text(stringResource(R.string.image_cut_board_empty), modifier = Modifier.padding(vertical = 16.dp))
+                } else {
+                    LazyColumn(Modifier.heightIn(max = 420.dp)) {
+                        items(entries.sortedWith(compareByDescending<com.xnotes.platform.ImageCutEntry> { it.pinned }.thenByDescending { it.createdAt }), key = { it.id }) { entry ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth().clickable(enabled = !entry.saving) {
+                                    host.pasteSavedCutImageAt(entry.id, point)
+                                    onDismiss()
+                                }.padding(vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                CutImageThumbnail(entry)
+                                Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                                    Text(stringResource(R.string.image_cut_board_item))
+                                    Text(
+                                        if (entry.saving) stringResource(R.string.image_cut_saving) else remember(entry.createdAt) {
+                                            java.text.DateFormat.getDateTimeInstance().format(java.util.Date(entry.createdAt))
+                                        },
+                                        color = LocalPalette.current.textDim.toComposeColor(),
+                                        fontSize = 12.sp,
+                                    )
+                                }
+                                TextButton(onClick = {
+                                    com.xnotes.platform.ImageCutBoard.setPinned(context, entry.id, !entry.pinned)
+                                }) {
+                                    Text(stringResource(if (entry.pinned) R.string.image_cut_unpin else R.string.image_cut_pin))
+                                }
+                                TextButton(onClick = { com.xnotes.platform.ImageCutBoard.delete(context, entry.id) }) {
+                                    Text(stringResource(R.string.delete))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.done)) } },
+    )
+}
+
+@Composable
+private fun CutImageThumbnail(entry: com.xnotes.platform.ImageCutEntry) {
+    val bitmap by produceState<android.graphics.Bitmap?>(null, entry.id, entry.saving) {
+        value = if (entry.saving) null else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(entry.file.absolutePath, bounds)
+                var sample = 1
+                while (bounds.outWidth / sample > 180 || bounds.outHeight / sample > 180) sample *= 2
+                BitmapFactory.decodeFile(entry.file.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
+            }.getOrNull()
+        }
+    }
+    Box(
+        Modifier.size(58.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
+        contentAlignment = Alignment.Center,
+    ) {
+        bitmap?.let { Image(it.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
     }
 }
 
@@ -658,18 +754,15 @@ fun LongPressMenu(host: LongPressMenuHost, onInsertImageAt: (com.xnotes.core.geo
  */
 @Composable
 fun FlowEditMenu(editor: Editor) {
-    editor.flowSelTick
     val rect = editor.flowContextMenu ?: return
     val palette = LocalPalette.current
     val density = LocalDensity.current
     val hasClip = editor.clipboardHasText()
     val hasSelection = editor.flowHasSelection
-    val activeLink = editor.flowActiveLink()
-    val hasSearchText = hasSelection && editor.flowSelectedSearchText() != null
     var pasteOpen by remember { mutableStateOf(false) }
 
     val barHeightPx = with(density) { 48.dp.toPx() }
-    val barWidthPx = with(density) { ((4 + (if (activeLink != null) 1 else 0) + (if (hasSearchText) 1 else 0)) * 46 + 8).dp.toPx() }
+    val barWidthPx = with(density) { (5 * 46 + 8).dp.toPx() }
     val gap = with(density) { 10.dp.toPx() }
     // When pushed below the selection, also clear the teardrop handles hanging there.
     val handleClearance = with(density) { (2 * com.xnotes.canvas.TextHandles.RADIUS_DP).dp.toPx() }
@@ -694,16 +787,6 @@ fun FlowEditMenu(editor: Editor) {
             }
             ActionIcon(XnotesIcons.copy, stringResource(R.string.copy), enabled = hasSelection, shortcut = Keys.COPY) {
                 editor.flowCopy(); editor.dismissFlowContextMenu()
-            }
-            if (activeLink != null) {
-                ActionIcon(XnotesIcons.externalLink, stringResource(R.string.open_link)) {
-                    editor.openFlowLink(activeLink.uri); editor.dismissFlowContextMenu()
-                }
-            }
-            if (hasSearchText) {
-                ActionIcon(XnotesIcons.search, stringResource(R.string.quick_search)) {
-                    editor.flowQuickSearch(); editor.dismissFlowContextMenu()
-                }
             }
             ActionIcon(XnotesIcons.aiSparkle, "Ask AI", enabled = hasSelection) {
                 editor.flowAskAi(); editor.dismissFlowContextMenu()
@@ -734,138 +817,6 @@ fun FlowEditMenu(editor: Editor) {
 }
 
 /**
- * Floating non-focusable pill shown when the active typing caret sits on or at the end of a link
- * (including bare app-link domains such as `ig.me` as soon as typed). Resolves the installed
- * supporting app's label and icon off the main thread so the user gets a one-tap "Open in <App>"
- * action while keeping the keyboard up.
- */
-@Composable
-fun FlowLinkChip(editor: Editor) {
-    editor.flowSelTick
-    editor.contentVersion
-    editor.flowViewTick
-    if (!editor.flowEditingActive ||
-        editor.flowHasSelection ||
-        editor.flowContextMenu != null ||
-        editor.tableMenu != null ||
-        editor.slashQuery() != null ||
-        editor.emojiQuery() != null
-    ) {
-        return
-    }
-    val link = editor.flowActiveLink(respectDismissed = true) ?: return
-    val anchor = editor.flowLinkAnchor(link) ?: return
-    val viewport = editor.viewportSize()
-    if (viewport.x <= 0.0 || viewport.y <= 0.0 || anchor.bottom < 0.0 || anchor.top > viewport.y) return
-
-    val palette = LocalPalette.current
-    val density = LocalDensity.current
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val iconPx = with(density) { 18.dp.roundToPx() }
-    var target by remember(link.uri) { mutableStateOf<com.xnotes.platform.ExternalLinkTarget?>(null) }
-    LaunchedEffect(link.uri, iconPx) {
-        target = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            com.xnotes.platform.resolveExternalLinkTarget(context, link.uri, iconPx)
-        }
-    }
-    val iconBitmap = remember(target) { target?.icon?.asImageBitmap() }
-    val appLabel = target?.appLabel
-    val isMail = target?.isMail ?: com.xnotes.platform.isMailtoUrl(link.uri)
-    val primaryLabel = when {
-        appLabel != null -> stringResource(R.string.open_in_app, appLabel)
-        isMail -> stringResource(R.string.send_email)
-        else -> stringResource(R.string.open_link)
-    }
-    val subtitle = remember(link.uri) { com.xnotes.platform.formatLinkLabel(link.uri) }
-    val showSubtitle = subtitle.isNotEmpty() && !subtitle.equals(appLabel, ignoreCase = true)
-
-    var measuredWidthPx by remember { mutableStateOf<Float?>(null) }
-    val margin = with(density) { 8.dp.toPx() }
-    val chipHeightPx = with(density) { 40.dp.toPx() }
-    val chipWidthPx = measuredWidthPx ?: with(density) { 210.dp.toPx() }
-    val gap = with(density) { 8.dp.toPx() }
-    val centerX = ((anchor.left + anchor.right) / 2.0).toFloat()
-    val maxX = (viewport.x.toFloat() - chipWidthPx - margin).coerceAtLeast(margin)
-    val xPx = (centerX - chipWidthPx / 2f).coerceIn(margin, maxX)
-    val above = anchor.top.toFloat() - chipHeightPx - gap
-    val below = anchor.bottom.toFloat() + gap
-    val maxY = (viewport.y.toFloat() - chipHeightPx - margin).coerceAtLeast(margin)
-    val yPx = if (above >= margin) above else below.coerceAtMost(maxY)
-
-    Row(
-        modifier = Modifier
-            .offset(with(density) { xPx.toDp() }, with(density) { yPx.toDp() })
-            .onSizeChanged { measuredWidthPx = it.width.toFloat() }
-            .floatingBar()
-            .widthIn(max = 284.dp)
-            .height(40.dp)
-            .padding(start = 8.dp, end = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Row(
-            modifier = Modifier
-                .weight(1f, fill = false)
-                .clip(RoundedCornerShape(8.dp))
-                .clickable { editor.openFlowLink(link.uri, target?.packageName) }
-                .padding(horizontal = 4.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (iconBitmap != null) {
-                Image(
-                    bitmap = iconBitmap,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp).clip(RoundedCornerShape(4.dp)),
-                )
-            } else {
-                Icon(
-                    XnotesIcons.externalLink,
-                    contentDescription = null,
-                    tint = palette.accent.toComposeColor(),
-                    modifier = Modifier.size(16.dp),
-                )
-            }
-            Spacer(Modifier.width(7.dp))
-            Text(
-                text = primaryLabel,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
-                color = palette.text.toComposeColor(),
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (showSubtitle) {
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = subtitle,
-                    fontSize = 11.5.sp,
-                    color = palette.textDim.toComposeColor(),
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-            }
-        }
-        Spacer(Modifier.width(2.dp))
-        Box(
-            modifier = Modifier
-                .size(28.dp)
-                .clip(CircleShape)
-                .clickable { editor.dismissFlowLink(link) },
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                XnotesIcons.close,
-                contentDescription = stringResource(R.string.tab_close),
-                tint = palette.textDim.toComposeColor(),
-                modifier = Modifier.size(14.dp),
-            )
-        }
-    }
-}
-
-/**
  * The PDF text selection's bar: Copy, the four marks (made in the active ink colour), and behind
  * the overflow the apps that act on selected text ("Translate", "Search" and the like). Never takes
  * focus; a canvas touch hides it until the selection, or the view under it, settles again.
@@ -880,9 +831,8 @@ fun PdfSelectionMenu(editor: Editor) {
     // A read-only note's text is copied or handed on, never marked.
     val marks = if (editor.readOnly) emptyList() else PDF_MARKS
 
-    val linkUrl = editor.pdfSelectedLink
     val barHeightPx = with(density) { 48.dp.toPx() }
-    val barWidthPx = with(density) { ((2 + marks.size + (if (linkUrl != null) 1 else 0) + if (actions.isEmpty()) 0 else 1) * 46 + 8).dp.toPx() }
+    val barWidthPx = with(density) { ((2 + marks.size + if (actions.isEmpty()) 0 else 1) * 46 + 8).dp.toPx() }
     val gap = with(density) { 10.dp.toPx() }
     val margin = with(density) { 8.dp.toPx() }
     // When pushed below the selection, also clear the teardrop handles hanging there.
@@ -905,10 +855,6 @@ fun PdfSelectionMenu(editor: Editor) {
         ) {
             ActionIcon(XnotesIcons.copy, stringResource(R.string.copy), shortcut = Keys.COPY) { editor.copyPdfText() }
             ActionIcon(XnotesIcons.aiSparkle, "Ask AI") { editor.askAiPdfText() }
-            if (linkUrl != null) {
-                ActionIcon(XnotesIcons.externalLink, stringResource(R.string.open_link)) { editor.openPdfSelectedLink() }
-            }
-            ActionIcon(XnotesIcons.search, stringResource(R.string.quick_search)) { editor.quickSearchPdfText() }
             for ((type, icon, label) in marks) {
                 ActionIcon(icon, stringResource(label)) { editor.markPdfSelection(type) }
             }
@@ -946,7 +892,7 @@ fun MarkupMenu(editor: Editor) {
     var colorsOpen by remember { mutableStateOf(false) }
     var kindsOpen by remember { mutableStateOf(false) }
     val reading = editor.readOnly
-    val icons = (if (reading) 1 else 5) + if (menu.openLink != null) 1 else 0
+    val icons = (if (reading) 2 else 6) + if (menu.openLink != null) 1 else 0
     val barHeightPx = with(density) { 48.dp.toPx() }
     val barWidthPx = with(density) { (icons * 46 + 8).dp.toPx() }
     val gap = with(density) { 10.dp.toPx() }
@@ -1138,20 +1084,4 @@ fun FlowTableMenu(editor: Editor) {
             ActionIcon(Icons.Outlined.GridOff, stringResource(R.string.delete_table)) { editor.tableDelete(table) }
         }
     }
-}
-
-/** Collects typed text from selected text boxes and shape/connector labels for Quick Search. */
-internal fun extractSearchableText(items: Iterable<com.xnotes.core.model.CanvasItem>): String? {
-    val parts = buildList {
-        for (item in items) {
-            val raw = when (item) {
-                is com.xnotes.core.model.TextItem -> item.flow.plainText()
-                is com.xnotes.core.model.ShapeItem -> item.label?.text
-                is com.xnotes.core.model.ConnectorItem -> item.label?.text
-                else -> null
-            }
-            if (!raw.isNullOrBlank()) add(raw)
-        }
-    }
-    return if (parts.isEmpty()) null else com.xnotes.platform.normalizeSearchQuery(parts.joinToString(" "))
 }

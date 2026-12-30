@@ -1,0 +1,12 @@
+Notepad 2.1.0 (com.zui.notes) — rebuilt on the original v0.9.16 app.
+
+Restored from the original lineage: Zenith planner, Hourly Calendar (and its default
+landing page), the PW browser tab with its download hooks, the full background download
+manager and import manager, the in-app video player, and the native camera/file picker.
+
+New AI updates from upstream xnotes-modified: web search in answers, copy/paste images
+into a chat, the step-by-step process timeline with a live context viewer, edit and
+resubmit, and background chat persistence.
+
+Still here: ExamSIDE, mock tests, the Spotify pane, GitHub PDF import and Pull from Web.
+Study Tube is not shipped.

@@ -1,126 +1,109 @@
-# Notepad — handwriting notes, PDFs, AI, ExamSIDE, mock tests, Spotify
+<p align="center">
+  <img src="docs/readme-banner.png" width="100%" alt="xnotes: a handwriting-first notebook for Android" />
+</p>
 
-An open-source, local-first handwriting notes and study app for Android (8.0+, API 26–36), built on
-[`xnotes-android`](https://github.com/shardulvs/xnotes-android) with two feature sets merged in:
+<p align="center">
+  <a href="https://github.com/shardulvs/xnotes-android/releases/latest"><img src="https://img.shields.io/github/v/release/shardulvs/xnotes-android?style=flat-square&label=release&color=blue" alt="Release" /></a>
+  <a href="https://f-droid.org/en/packages/com.xnotes"><img src="https://img.shields.io/f-droid/v/com.xnotes?style=flat-square" alt="F-Droid" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-orange?style=flat-square" alt="License" /></a>
+  <img src="https://img.shields.io/badge/Android-8.0%2B-3ddc84?style=flat-square&logo=android&logoColor=white" alt="Android 8.0+" />
+  <a href="https://github.com/sponsors/shardulvs"><img src="https://img.shields.io/badge/sponsor-%E2%9D%A4-ec6cb9?style=flat-square&logo=githubsponsors&logoColor=white" alt="Sponsor" /></a>
+</p>
 
-| Upstream | What it contributed |
-|---|---|
-| [`inviswizard/xnotes-modified`](https://github.com/inviswizard/xnotes-modified) | NVIDIA AI assistant (chat, vision crop, image generation, web-search grounding, offline KaTeX), camera/crop, chat history — **Study Tube was deliberately left out** |
-| [`HrM322/Nitepad`](https://github.com/HrM322/Nitepad) | ExamSIDE browser, JEE Main/Advanced mock tests + Exam Shield, Spotify Web Player pane, Android 14 Notes role & quick notes, Quick Search, bare/short app-link detection, multi-variant build & release tooling |
+<p align="center">
+  <a href="https://f-droid.org/en/packages/com.xnotes"><img src="https://fdroid.gitlab.io/artwork/badge/get-it-on.png" height="70" alt="Get it on F-Droid" /></a>
+  <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/shardulvs/xnotes-android"><img src="https://raw.githubusercontent.com/ImranR98/Obtainium/fcd1807c8f8d2b8a5e27d4214ac4d472ed045598/assets/graphics/badge_obtainium.png" height="70" alt="Get it on Obtainium" /></a>
+  <a href="https://play.google.com/store/apps/details?id=com.xnotes"><img src="https://play.google.com/intl/en_us/badges/static/images/badges/en_badge_web_generic.png" height="70" alt="Get it on Google Play" /></a>
+</p>
 
-> **Merge note:** the two upstreams both rewrote parts of `EditorActivity`, `Backstage`, `Toolbar`,
-> `InfiniteToolbar`, `strings.xml` and `build.gradle.kts`. Both sides were combined with a real
-> three-way merge against the common xnotes base, so every feature below is present, but this tree
-> has **not been compiled yet** in the environment where it was merged (no JDK/Android SDK there).
-> Run `./gradlew :app:testNitepadSpotifyDebugUnitTest` and a release build before shipping.
+<p align="center">
+  <img src="docs/screenshots/editor.png" width="90%" alt="The xnotes editor with a PDF open in dark mode, annotated by hand with a note, an arrow, a highlight and an underline, and page thumbnails down the left" />
+  <br />
+  <em>Annotating a PDF in dark mode, with the pages inverted</em>
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/explorer.png" width="90%" alt="The xnotes file explorer in gallery view, showing a grid of imported book covers with page counts" />
+  <br />
+  <em>Browsing imported PDFs in the gallery view</em>
+</p>
 
 ---
 
 ## Features
 
-### Ink, notes and PDFs (from xnotes)
+- **Ink that feels like a pen**: pressure-sensitive and low latency, with pens and highlighters.
+- **Neon glow**: make any pen glow.
+- **Disappearing ink**: ink that fades away on its own, great for teaching and presenting.
+- **Tape**: cover answers with tape and tap to peel it back, for testing yourself.
+- **Shape snapping**: draw a rough shape, hold, and it snaps clean.
+- **Sharp at any zoom**: ink and PDFs stay crisp however far you zoom in.
+- **Notebooks and an infinite canvas**: pages when you want structure, endless space when you don't.
+- **Book layouts**: single, double or cover pages, scrolling or page flips.
+- **PDF import**: bring in any PDF and write all over it.
+- **Room for side notes**: widen a PDF's margins on any edge and take notes on the side.
+- **Insert space**: drag anywhere on a page to open up room there, even in the middle of a PDF.
+- **PDF text markups**: highlight, underline and strike out text, add comments, search it.
+- **PDF colour filters**: invert, sepia, contrast, brightness, multiply and screen.
+- **Images stay untouched**: filter a PDF and its photos and images keep their true colours.
+- **Dark and OLED modes**: easy on the eyes at night, true black on OLED screens.
+- **Real PDF export**: sharp vector output with selectable text, links and bookmarks.
+- **Markdown**: write in markdown and it formats as you type.
+- **Typed notes**: tables, LaTeX equations and code highlighting, right on the page.
+- **Optional AI assistant**: NVIDIA chat with selected text, PDF passages, cropped questions or images; model choices, saved chats, voice input, image generation and rich math responses.
+- **Audio recording**: record a lecture as you write, and your ink replays in sync with it.
+- **20+ page templates**: Cornell, planners, music staves, isometric and more.
+- **Endless themes**: any accent colour, eight styles for each, dual tone and Material You.
+- **Make it yours**: rearrange the toolbar, float it or dock it on any edge, and pick its size.
+- **Split view**: two notes side by side.
+- **A real file explorer**: grid, gallery, list, column and timeline views, with plenty to customise. File opens, imports, saves and exports across notes, AI images, backups, and the hidden web browser use an integrated in-app file browser (adapted from the Apache-2.0 [Findex](https://github.com/aiyu-ayaan/Findex) project) over the File-area tree or app storage. The first external File-area folder grant uses Android’s SAF picker; after that, browsing stays in Notepad. App storage is available without a grant, and later root changes switch to app storage.
+- **Hidden study and video tools**: Study Tube embeds YouTube with an AI Study Gate (uses your configured NVIDIA key), live caption translation, optional text-to-speech dubbing, and a downloader for available progressive audio/video streams; downloads go to the folder selected on the Home tab. Only download content you are permitted to save. The offline video player opens local/downloaded videos with seek gestures, speed, resize, loop and screen-lock controls. Adapted from [brillaintpala/xnotes-modified](https://github.com/brillaintpala/xnotes-modified) under the MIT License; YouTube stream resolution uses [NewPipe Extractor](https://github.com/TeamNewPipe/NewPipeExtractor) under GPL-3.0-or-later.
+- **Hidden web tabs**: Pull from Web opens Anna’s Archive at `https://annas-archive.is/` in a restricted embedded browser with in-app downloads; the PW tab also browses inside Notepad with fullscreen and in-app downloads.
+- **Your notes, your folders**: notes are saved as files in a folder you choose, not locked away in an app's database, so you stay in full control of them.
+- **Works with stylus pens**: S Pen and many others.
+- **Always editable**: nothing gets flattened, so every stroke can be moved, restyled or erased later.
+- **Private by default**: open source, no account, no ads or tracking. Notes stay in your chosen folder; optional AI, downloads, and sync send data only when you explicitly use those services. See [PRIVACY.md](PRIVACY.md).
 
-- Vector ink with pressure and tilt, pens/highlighters, neon glow, disappearing ink, tape, shape
-  snapping, sharp at any zoom, unbuffered stylus input.
-- `.xnote` notebooks and `.xcanvas` infinite canvases (OpenGL ES 3.0), book layouts, 20+ templates.
-- PDF import, margins for side notes, insert space, text markups, colour filters, vector PDF export.
-- Markdown, typed tables, LaTeX, Tree-sitter code highlighting, audio recording synced to ink.
-- Themes: any accent, 8 styles each, dual tone, Material You, dark/OLED, Liquid Glass, icons.
+## Stylus pens
 
-### NVIDIA AI assistant (from xnotes-modified, Study Tube excluded)
+These are the pens that users reported problems with, and support for them has been added. This is not an exhaustive list: xnotes works with many other pens as well.
 
-- Chat sheet with **streaming** replies, Stop, truthful status phases and a ChatGPT-style message
-  queue that keeps answering in the background when the sheet is closed.
-- **Live model catalogue** from NVIDIA NIM (`/v1/models`, refreshed every 30 min) plus fallbacks:
-  18 text, 11 vision and 4 image-generation models; DeepSeek-style collapsible thinking box with a
-  reasoning-mode + rate control for models that support it.
-- **Vision**: crop the screen (`PixelCopy`, with a draw fallback when screenshots are blocked) or
-  take a photo in-app, then ask.
-- **Text-to-image** through NVIDIA GenAI (FLUX / SD 3.5 / Qwen-Image).
-- **Grounded web search**: Tavily first, automatic SearXNG-JSON fallback.
-- **Offline KaTeX v0.19.1** typesetting with a `latexToUnicode` fallback, markdown tables and code
-  fences; voice input, image paste/copy, saved chat history (100 sessions), quota/token panel.
-- Entry points: "Ask AI (Crop)" and "AI Chats" on both toolbars, and "Ask AI" on text selections,
-  PDF text selections and PDF markups.
+How a pen's button behaves depends on what the pen reports to Android:
 
-### ExamSIDE + JEE mock tests (from Nitepad)
+- **Hold:** hold the button to switch to a tool (eraser, pan) while you write, or while hovering if "Activate during hover" is on.
+- **Click:** a click runs an action (toggle eraser, undo).
 
-- Embedded <https://questions.examside.com> with host allowlist, night invert, 70–150 % text zoom,
-  split-screen "Solve with note" and paper-PDF download straight into the library.
-- **JEE Main / JEE Advanced CBT mock tests**: 5 official patterns, full-syllabus (95 / 79 chapters),
-  chapter pickers with weightages, difficulty levels, past papers, PYQ year filters and seen-tracking,
-  spoiler-free one-question reader, 8 exam themes, NTA 5-state palette, numeric keypad, option
-  elimination, docked rough sheet, pause/resume.
-- **Exam Shield**: `FLAG_SECURE`, overlay hiding, synthetic-touch filtering, assistant suppression,
-  copy/shortcut locking, Quick Search blocked during a live exam, human-verification step and a
-  SHA-256 hash-chained integrity report.
-- Post-exam Analysis / Answer Key / Solutions, trend vs previous mocks, subject priorities,
-  retry-wrong, shareable plain-text report, 40-attempt history.
+| Pen | Button | What you can set |
+|---|---|---|
+| Samsung S Pen | Hold | A tool while held |
+| OnePlus Stylo | Hold and click | A tool while held, an action on a click |
+| Xiaomi Focus Pen Pro | Pinch, as hold and click | A tool while pinched, an action on a quick pinch. Double-tap and slides need Xiaomi's own software ([#378](https://github.com/shardulvs/xnotes-android/issues/378)). |
+| Redmi Smart Pen | Two buttons, click | An action for each button |
+| Positivo Vision Pen | Two buttons, hold | A tool for each button |
+| Honor Magic-Pencil 4s | Click | An action on a click |
+| Huawei M-Pencil 3 | Double-tap on the barrel | An action on a double-tap |
+| Lenovo Tab Pen Plus | Click | An action on a click |
 
-### Spotify Web Player (optional edition)
+You set all of these in Preferences, under Input.
 
-Full-pane or docked `open.spotify.com` player with login (scoped cookies + popups), desktop/mobile
-UA switch, keep-alive parking, background playback foreground service with MediaStyle notification,
-a native `MediaSession` for earbuds/headsets/wearables, conditional wake lock and scoped sign-out.
-The **Without Spotify** edition strips the UI, the service and its permissions.
+**If your pen is not listed above** and its button doesn't work, install [stylus diagnostics](https://github.com/shardulvs/stylus-diagnostics/releases), record yourself pressing the button, and attach the report to a [new issue](https://github.com/shardulvs/xnotes-android/issues/new). If Android passes the button to apps at all, support can usually be added.
 
-### Android integration (from Nitepad)
+## Install
 
-- Android 14+ **Notes role** (`ACTION_CREATE_NOTE`), keyguard-guarded **lock-screen quick notes**.
-- **Quick Settings tile**, **three dynamic launcher shortcuts** (note / camera / text).
-- Share an **image** → pen-ready note; share plain text or open a `.txt` → new note **or append to an
-  existing note**; "Default notes app" row in Preferences; high-refresh-rate (90/120/144 Hz) request.
-- **Quick Search** on any selection (browser's own engine, blocked mid-exam) and one-tap
-  **"Open in <App>"** chips for bare domains and short links (`ig.me`, `wa.me`, `youtu.be`, …).
+| Channel | |
+|---|---|
+| [GitHub Releases](https://github.com/shardulvs/xnotes-android/releases/latest) | Signed APK |
+| [F-Droid](https://f-droid.org/en/packages/com.xnotes) | Built reproducibly from source |
+| [Google Play](https://play.google.com/store/apps/details?id=com.xnotes) | Automatic updates |
 
-### GitHub PDF importer (kept from this repo)
+GitHub and F-Droid ship the same signed APK, so you can switch between them without reinstalling.
 
-Triple-tap the app name in the sidebar (or the Home header) to open the importer: browse any GitHub
-repo (PAT supported) with the `IIT-JEE-Materials` preset and quick search, "Pull from Web" locked to
-Anna's Archive, and up to 4 parallel background downloads with a progress pill, rename and import.
+## Build from source
 
----
-
-## Download / variants
-
-Six variants: brand × edition.
-
-| Variant | Package ID | Spotify |
-| --- | --- | :---: |
-| Nitepad | `com.nitepad` | yes / no |
-| Notepad | `com.nitepad.notepad` | yes / no |
-| Notepad ZUI | `com.zui.notes` (versionCode + 2,000,000,000) | yes / no |
-
-## Building
-
-JDK 17, Android SDK (`compileSdk 36`, `build-tools 35.0.0`), NDK `27.0.12077973`, CMake `3.22.1`.
+Needs JDK 17, NDK 27.0.12077973 and CMake 3.22.1.
 
 ```bash
-./gradlew :app:testNitepadSpotifyDebugUnitTest \
-  :app:compileNitepadSpotifyReleaseKotlin :app:compileNitepadNospotifyReleaseKotlin \
-  :app:compileNotepadSpotifyReleaseKotlin :app:compileNotepadNospotifyReleaseKotlin \
-  :app:compileNotepadZuiSpotifyReleaseKotlin :app:compileNotepadZuiNospotifyReleaseKotlin
-
-# per-ABI + universal, ART profile, public dev signing
-./gradlew :app:assembleNitepadSpotifyRelease :app:assembleNitepadNospotifyRelease \
-  -PsplitApks=true -PincludeArtProfile=true -PusePublicSigning=true
+git clone https://github.com/shardulvs/xnotes-android.git
+cd xnotes-android
+JAVA_HOME=/path/to/jdk-17 ./gradlew assembleDebug
 ```
-
-See [docs/building.md](docs/building.md) for signing, split APKs and `tools/verify-apk.sh`.
-CI: `.github/workflows/android-release.yml` (tests, manifest assertions, advisory lint, 6-variant
-build matrix, checksums, GitHub Release on `v*` tags).
-
-## Credits & licence
-
-- [xnotes-android](https://github.com/shardulvs/xnotes-android) by Shardul Vikram Singh — the app,
-  its ink engine and PDF stack (MIT).
-- [inviswizard/xnotes-modified](https://github.com/inviswizard/xnotes-modified) — NVIDIA AI feature
-  set (its Study Tube browser/player is intentionally not included).
-- [HrM322/Nitepad](https://github.com/HrM322/Nitepad) — ExamSIDE, mock tests, Spotify pane, Android
-  integration, build tooling.
-- ExamSIDE Questions / ExamGOAL (question bank, keys, papers), Spotify AB (Web Player), NVIDIA
-  (NIM models), KaTeX (MIT).
-
-MIT licensed — see [LICENSE](LICENSE). Feature docs under `docs/` keep the wording of the upstream
-they came from; `docs/fork-feature-comparison-inviswizard.md` and `docs/repo-comparison-nitepad.md`
-record exactly what was imported.

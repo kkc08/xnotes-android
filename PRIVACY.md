@@ -1,37 +1,21 @@
-# Privacy Policy
+# xnotes privacy policy
 
-Nitepad is designed to be **local-first**. Your notes, sketches, PDFs, voice recordings, and preferences stay on your device.
+xnotes has no account, ads, analytics or tracking. Its developer does not collect data from the app.
 
-## What Nitepad does not collect
+**Your notes.** Notes stay in the folder you choose on your device. xnotes reads and writes only there unless you explicitly use a feature that shares, exports, syncs or sends selected content elsewhere.
 
-- No Nitepad account or sign-up is required.
-- No analytics, telemetry, crash-reporting SDKs, or advertising trackers are bundled.
-- `dependenciesInfo` is disabled in the release APK, and your `.xnote`, `.xcanvas`, and imported PDF files are never uploaded by Nitepad.
+**Optional AI assistant.** If you configure NVIDIA AI and explicitly ask it a question, xnotes sends the text you selected or entered, and any image you chose to include, to NVIDIA's API over HTTPS for processing. The assistant is cloud-based, not on-device. NVIDIA's own terms and privacy policy apply to content sent to it. A model-list refresh may also contact NVIDIA. Your NVIDIA API key is encrypted using Android Keystore before it is saved in app-private preferences; saved chat history stays in app-private storage on the device. You can avoid this feature by not configuring a key or sending a prompt.
 
-## When Nitepad uses the network
+**Embedded browser and downloads.** The optional browsers in the hidden importer load PW, YouTube and other web pages you navigate to; those sites receive your requests and any login information you enter there. WebView cookies are kept on the device. Browser downloads are saved in app-private storage, and are imported into your notes only when you choose the Notepad import action. The offline video player reads videos in the folder granted to the app's built-in File area, plus videos it can access in standard download/movie folders.
 
-Nitepad only makes network requests when you explicitly open a built-in web feature (ExamSIDE, JEE Mock Tests, or — in the Spotify edition only — the Spotify Web Player). In the **Without Spotify** (`nospotify`) edition, all Spotify UI entries, `SpotifyPlaybackService`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, and `WAKE_LOCK` are completely removed.
+**Study Tube.** Study Gate sends a selected YouTube video's title to NVIDIA AI for an educational-content check when you have configured an NVIDIA key. If you choose caption translation, the recognized on-screen YouTube caption text is sent to NVIDIA AI for translation. Optional dubbing uses Android TextToSpeech on the device. YouTube receives the normal requests needed to browse and play videos. Without a configured NVIDIA key, Study Gate allows playback without an AI check and caption translation is unavailable.
 
-1. **ExamSIDE & JEE Mock Tests** (`questions.examside.com` and ExamGOAL paper/asset CDNs) — loads past-year exam questions, mock test stems/explanations, and PDFs you choose to import. Third-party cookies remain **disabled** on ExamSIDE `WebView`s.
-2. **Spotify Web Player *(Spotify edition only)*** (`open.spotify.com` and `accounts.spotify.com`) — loads the embedded Spotify Web Player and plays audio streams (using Android Widevine protected-media playback, granted strictly to HTTPS `spotify.com` origins).
-   - **Third-party cookies (scoped):** Enabled **only** on the Spotify `WebView` and its sign-in popup so Spotify's login flow and anti-bot challenges (such as reCAPTCHA / Turnstile) can complete. They remain disabled on ExamSIDE.
-   - **Federated sign-in hosts:** If you choose a third-party sign-in option on Spotify's login screen, the embedded view or popup may also load `appleid.apple.com`, `facebook.com` (`www.` / `m.`), or `accounts.google.com` (`accounts.youtube.com`, `myaccount.google.com`).
-   - **Credentials & sign-out:** Nitepad never reads or stores your Spotify password. It checks Android's `CookieManager` only for the presence of Spotify's `sp_dc` cookie to show whether you are signed in. Choosing **⋮ → Sign out** clears cookies and `WebStorage` for Spotify's origins (`open.spotify.com`, `accounts.spotify.com`, `spotify.com`) without touching ExamSIDE cookies.
-   - Neither `WebView` is created until you open its pane for the first time.
+**Microphone.** xnotes uses the microphone only while you record, and the recording is saved inside your note. Optional voice input in the AI assistant uses the Android speech-recognition service you choose; its handling is governed by that service's terms.
 
-Both ExamSIDE and Spotify are independent third-party services governed by their own privacy policies and terms of service.
+**Google Drive sync (optional).** If you connect Google Drive, xnotes copies the notes in your chosen folder to a folder named xnotes in your own Google Drive, with a small picture of each note's first page, and brings back changes made on your other devices. It asks Google only for access to the files it creates (the drive.file scope), so it cannot see anything else in your Drive. Your sign-in stays on your device and is sent only to Google. Each upload records your device's name, so a note changed on two devices can be told apart. Disconnecting signs xnotes out and leaves your Drive as it is.
 
-## Android permissions
+xnotes' use of information received from Google APIs adheres to the Google API Services User Data Policy, including the Limited Use requirements.
 
-| Permission | Why it is requested |
-| --- | --- |
-| `INTERNET`, `ACCESS_NETWORK_STATE` | Load ExamSIDE and the Spotify Web Player when opened. |
-| `RECORD_AUDIO`, `FOREGROUND_SERVICE_MICROPHONE` | Record optional voice notes inside the editor (`RecordingService`). |
-| `FOREGROUND_SERVICE_DATA_SYNC` | Finish exporting large notebooks to PDF (`PdfExportService`). |
-| `FOREGROUND_SERVICE_MEDIA_PLAYBACK` | Keep Spotify Web Player audio running while you switch apps or lock the screen (`SpotifyPlaybackService`). |
-| `WAKE_LOCK` | Hold a partial CPU wake lock **only** while Spotify background playback is active and Nitepad is in the background, preventing premature sleep interruption. Released on resume or stop. |
-| `POST_NOTIFICATIONS` | Show ongoing controls for active voice recording, PDF export, and Spotify background playback on Android 13+. |
+Questions: https://github.com/shardulvs/xnotes-android/issues
 
-## Deleting your data
-
-You can delete notes inside the app (and empty Trash), clear your Spotify session via **⋮ → Sign out**, or uninstall Nitepad / clear app data in Android Settings to remove all local files, caches, and WebView cookies completely.
+Last updated: 13 December 2026

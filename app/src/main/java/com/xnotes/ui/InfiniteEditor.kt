@@ -135,7 +135,7 @@ class InfiniteEditor(context: Context) : ToolPopupHost, SelectionMenuHost, LongP
         devicePxPerDp = { devicePxPerDp },
         onMinimapPress = { vx, vy -> minimapTap(vx, vy) },
         onContextMenu = { vp, content, locked -> contextMenu = ContextMenuTarget(vp.x, vp.y, content, locked) },
-        hasPasteContent = { hasClipboardItems || clipboardHasImage },
+        hasPasteContent = { hasClipboardItems || clipboardHasImage || hasSavedCutImages },
         onToolChanged = { adoptTool(it) },
         onDoubleTap = { vp, toolType, selectedBefore -> onDoubleTap(vp, toolType, selectedBefore) },
         isEditingText = { editingLabel != null },
@@ -306,6 +306,7 @@ class InfiniteEditor(context: Context) : ToolPopupHost, SelectionMenuHost, LongP
     }
 
     init {
+        com.xnotes.platform.ImageCutBoard.load(appContext)
         view.input = { interaction.onTouch(it) }
         view.genericMotion = { interaction.onGenericMotion(it) }
         view.hover = { interaction.onHover(it) }
@@ -545,6 +546,7 @@ class InfiniteEditor(context: Context) : ToolPopupHost, SelectionMenuHost, LongP
 
     override fun cutSelection() {
         if (selection.isEmpty) return
+        com.xnotes.platform.ImageCutBoard.recordCut(appContext, selection.items.filterIsInstance<ImageItem>())
         copyToClipboard(cut = true)
         deleteSelection() // also runs the select tool's switch-back, once
     }
@@ -628,6 +630,9 @@ class InfiniteEditor(context: Context) : ToolPopupHost, SelectionMenuHost, LongP
     override val clipboardHasImage: Boolean
         get() = com.xnotes.platform.SystemClipboard.hasImage(appContext)
 
+    override val hasSavedCutImages: Boolean
+        get() = com.xnotes.platform.ImageCutBoard.isLoading || com.xnotes.platform.ImageCutBoard.entries.isNotEmpty()
+
     override fun dismissContextMenu() {
         contextMenu = null
     }
@@ -639,6 +644,13 @@ class InfiniteEditor(context: Context) : ToolPopupHost, SelectionMenuHost, LongP
     override fun pasteClipboardImageAt(content: Pt) {
         kotlin.concurrent.thread(name = "xnotes-clip-read", isDaemon = true) {
             val bytes = com.xnotes.platform.SystemClipboard.imageBytes(appContext) ?: return@thread
+            mainHandler.post { insertImage(bytes, content) }
+        }
+    }
+
+    override fun pasteSavedCutImageAt(id: String, content: Pt) {
+        kotlin.concurrent.thread(name = "xnotes-cut-image-read", isDaemon = true) {
+            val bytes = com.xnotes.platform.ImageCutBoard.readBytes(appContext, id) ?: return@thread
             mainHandler.post { insertImage(bytes, content) }
         }
     }
@@ -696,7 +708,7 @@ class InfiniteEditor(context: Context) : ToolPopupHost, SelectionMenuHost, LongP
 
     override fun copySelectionAsImage() {
         val bmp = renderSelectionBitmap()
-        val ok = bmp != null && com.xnotes.platform.SystemClipboard.putImage(appContext, bmp, "Nitepad selection")
+        val ok = bmp != null && com.xnotes.platform.SystemClipboard.putImage(appContext, bmp, "xnotes selection")
         onMessage?.invoke(appContext.getString(if (ok) R.string.image_copied else R.string.err_copy_image), null)
     }
 
@@ -896,20 +908,6 @@ class InfiniteEditor(context: Context) : ToolPopupHost, SelectionMenuHost, LongP
         view.publish()
     }
 
-    override var selectedEditingText by mutableStateOf<String?>(null)
-        private set
-
-    override var activeEditingLink by mutableStateOf<String?>(null)
-        private set
-
-    override fun updateEditingSelection(text: String?) {
-        selectedEditingText = text
-    }
-
-    override fun updateEditingLink(uri: String?) {
-        activeEditingLink = uri
-    }
-
     override fun updateEditingText(text: String) {
         val shape = editingLabel ?: return
         shape.label = shape.label?.withText(text)
@@ -954,8 +952,6 @@ class InfiniteEditor(context: Context) : ToolPopupHost, SelectionMenuHost, LongP
         shape.labelHidden = false
         editingLabel = null
         labelBefore = null
-        selectedEditingText = null
-        activeEditingLink = null
         editingField = null
         textBar = null
         document.itemChanged(shape)
@@ -974,8 +970,6 @@ class InfiniteEditor(context: Context) : ToolPopupHost, SelectionMenuHost, LongP
         val l = shape?.label
         val r = shape?.labelFrame()
         if (shape == null || l == null || r == null) {
-            selectedEditingText = null
-            activeEditingLink = null
             editingField = null
             textBar = null
             return
@@ -1875,8 +1869,6 @@ class InfiniteEditor(context: Context) : ToolPopupHost, SelectionMenuHost, LongP
 
     override fun selectedAudio(): com.xnotes.core.model.AudioItem? = selection.items.singleOrNull() as? com.xnotes.core.model.AudioItem
 
-    override fun selectedSearchText(): String? = extractSearchableText(selection.items)
-
     override fun playSelectedAudio() {
         val item = selectedAudio() ?: return
         val s = AudioPlayback.session
@@ -2275,8 +2267,6 @@ class InfiniteEditor(context: Context) : ToolPopupHost, SelectionMenuHost, LongP
         editingLabel?.labelHidden = false
         editingLabel = null
         labelBefore = null
-        selectedEditingText = null
-        activeEditingLink = null
         editingField = null
         textBar = null
         document.listener = null

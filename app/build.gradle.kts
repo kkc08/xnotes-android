@@ -4,71 +4,43 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.ksp)
 }
 
 // Release signing is read from a gitignored keystore.properties when present.
-// When building GitHub Releases without a private keystore configured yet, CI passes
-// `-PusePublicSigning=true` to sign `com.nitepad` with the consistent public keystore
-// under `app/signing/dev-public.p12` so updates install in place. Plain
-// `./gradlew :app:assembleRelease` (used by F-Droid) stays unsigned and reproducible.
+// F-Droid builds without that file, producing an unsigned APK it verifies against
+// the published (signed) binary for reproducible builds.
 val keystorePropertiesFile = rootProject.file("keystore.properties")
 val hasReleaseSigning = keystorePropertiesFile.exists()
 val keystoreProperties = Properties().apply {
     if (hasReleaseSigning) keystorePropertiesFile.inputStream().use { load(it) }
 }
 
+// CI passes `-PusePublicSigning=true` to sign GitHub release APKs with the consistent
+// public keystore in app/signing/dev-public.p12, so builds update in place across releases.
+// A plain `./gradlew assembleRelease` (what F-Droid runs) stays unsigned and reproducible.
 val publicKeystoreFile = file("signing/dev-public.p12")
 val usePublicSigning = providers.gradleProperty("usePublicSigning").orNull.equals("true", ignoreCase = true)
 val hasPublicSigning = publicKeystoreFile.exists()
 
-// Pass `-PsplitApks=true` to emit per-ABI + universal APKs sharing the same versionCode
-// (so users can switch between arm64-v8a and universal without downgrade errors).
-val splitApks = providers.gradleProperty("splitApks").orNull.equals("true", ignoreCase = true)
-
-// Pass `-PincludeArtProfile=true` to include AGP's merged ART baseline profile
-// (assets/dexopt/baseline.prof) so Compose/AndroidX pre-compile ahead of time for smoother
-// startup and scrolling. Default false keeps F-Droid from-source builds reproducible.
-val includeArtProfile = providers.gradleProperty("includeArtProfile").orNull.equals("true", ignoreCase = true)
-
-val supportedAbis = listOf("arm64-v8a", "armeabi-v7a", "x86_64")
-
-// Offset added only to `notepadZui` (`com.zui.notes`) so its versionCode stays above stock Lenovo
-// Notepad (e.g. 66050139+) and avoids INSTALL_FAILED_VERSION_DOWNGRADE ("package appears to be
-// invalid") when updating over it (on rooted devices with signature checks disabled). Stays below
-// Google Play's 2,100,000,000 cap and Android's signed 32-bit Int.MAX_VALUE.
-val zuiVersionCodeOffset = 2_000_000_000
-
 android {
     namespace = "com.xnotes"
     compileSdk = 36
+    // Pinned toolchain for the vendored native builds (F-Droid reproducibility).
     ndkVersion = "27.0.12077973"
 
     defaultConfig {
-        applicationId = "com.nitepad"
+        applicationId = "com.zui.notes"
         minSdk = 26
         targetSdk = 36
-        versionCode = 89
-        versionName = "2.0.0"
-        if (!splitApks) {
-            ndk {
-                abiFilters += supportedAbis
-            }
+        versionCode = 90
+        versionName = "2.1.0"
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
         externalNativeBuild {
             cmake {
                 arguments += "-DANDROID_STL=c++_static"
-                abiFilters += supportedAbis
-            }
-        }
-    }
-
-    if (splitApks) {
-        splits {
-            abi {
-                isEnable = true
-                reset()
-                include(*supportedAbis.toTypedArray())
-                isUniversalApk = true
             }
         }
     }
@@ -83,10 +55,8 @@ android {
     packaging {
         jniLibs {
             // The tree-sitter parser tables gzip ~6x: compressed packaging keeps the
-            // APK significantly smaller, at the cost of extract-on-install.
+            // APK at ~12MB instead of ~30MB, at the cost of extract-on-install.
             useLegacyPackaging = true
-            // Keep universal split APK aligned with supportedAbis (no stray x86 .so from AARs).
-            if (splitApks) excludes += "lib/x86/**"
         }
     }
 
@@ -104,8 +74,6 @@ android {
                 storePassword = "android"
                 keyAlias = "nitepad-dev"
                 keyPassword = "android"
-                // minSdk is 26 (Android 8.0), where v2+v3 is always supported (and required for
-                // targetSdk >= 30); AGP omits legacy v1 JAR signing for minSdk >= 24.
                 enableV1Signing = false
                 enableV2Signing = true
                 enableV3Signing = true
@@ -118,10 +86,6 @@ android {
                 storePassword = keystoreProperties.getProperty("storePassword")
                 keyAlias = keystoreProperties.getProperty("keyAlias")
                 keyPassword = keystoreProperties.getProperty("keyPassword")
-                enableV1Signing = false
-                enableV2Signing = true
-                enableV3Signing = true
-                enableV4Signing = false
             }
         }
     }
@@ -129,7 +93,6 @@ android {
     buildTypes {
         debug {
             versionNameSuffix = "-debug"
-            if (hasPublicSigning) signingConfig = signingConfigs.getByName("public")
         }
         release {
             when {
@@ -146,59 +109,22 @@ android {
     }
 
     compileOptions {
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
 
     buildFeatures {
         compose = true
-        buildConfig = true
-    }
-
-    flavorDimensions += listOf("brand", "edition")
-    productFlavors {
-        create("nitepad") {
-            dimension = "brand"
-            isDefault = true
-        }
-        create("notepad") {
-            dimension = "brand"
-            applicationIdSuffix = ".notepad"
-        }
-        create("notepadZui") {
-            dimension = "brand"
-            applicationId = "com.zui.notes"
-            versionCode = requireNotNull(defaultConfig.versionCode) + zuiVersionCodeOffset
-        }
-        create("spotify") {
-            dimension = "edition"
-            isDefault = true
-            buildConfigField("boolean", "ENABLE_SPOTIFY", "true")
-        }
-        create("nospotify") {
-            dimension = "edition"
-            buildConfigField("boolean", "ENABLE_SPOTIFY", "false")
-        }
-    }
-
-    sourceSets {
-        getByName("notepadZui") {
-            res.srcDirs("src/notepad/res")
-        }
     }
 
     // Lists every values-* translation in the manifest so Android 13+ offers a per-app language.
     androidResources {
         generateLocaleConfig = true
     }
-
-    lint {
-        abortOnError = false
-        checkReleaseBuilds = false
-        xmlReport = true
-        htmlReport = false
-    }
 }
+
+ksp { arg("room.schemaLocation", "$projectDir/schemas") }
 
 kotlin {
     compilerOptions {
@@ -206,26 +132,28 @@ kotlin {
     }
 }
 
-// F-Droid runs verified builds where the auto-merged ART baseline profile can vary across build
-// hosts. Omit it by default, and enable it via `-PincludeArtProfile=true` on GitHub Releases for
-// smoother first-run Compose startup and scrolling.
-tasks.configureEach {
-    if (!includeArtProfile && name.contains("ArtProfile")) enabled = false
-}
+// Keep ART baseline profiles enabled for faster cold startup and smoother Compose scrolling.
 
 dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
+    implementation("com.github.teamnewpipe:NewPipeExtractor:v0.27.0")
+    implementation(project(":feature-hourly"))
     implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.webkit)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.activity.compose)
-    implementation(libs.androidx.profileinstaller)
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.ui)
     implementation(libs.androidx.ui.graphics)
     implementation(libs.androidx.ui.tooling.preview)
     implementation(libs.androidx.material3)
     implementation(libs.androidx.material.icons.extended)
+    implementation(libs.androidx.room.runtime)
+    implementation(libs.androidx.room.ktx)
+    implementation(libs.androidx.work.runtime.ktx)
+    ksp(libs.androidx.room.compiler)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.pdfbox.android)
     implementation(libs.androidsvg)

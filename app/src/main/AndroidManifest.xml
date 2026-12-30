@@ -10,14 +10,13 @@
          Android 13 and later also ask whether that service may show its notification. -->
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
-    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
+    <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
-    <!-- Drawing a PDF's pages again once its note is closed goes on after Nitepad leaves the screen. -->
+    <!-- Drawing a PDF's pages again once its note is closed goes on after xnotes leaves the screen. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <!-- Keeps the embedded Spotify Web Player alive when switching apps or locking the screen. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
@@ -27,8 +26,7 @@
     <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
 
     <!-- The apps that act on selected text ("Translate", "Search"), listed in a PDF text
-         selection's menu, plus the default browser/search handler used by Quick Search;
-         Android 11 and later hide them from apps that do not ask. -->
+         selection's menu; Android 11 and later hide them from apps that do not ask. -->
     <queries>
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT" />
@@ -68,6 +66,11 @@
         android:supportsRtl="false"
         android:theme="@style/Theme.Xnotes">
         <activity
+            android:name=".CameraCaptureActivity"
+            android:exported="false"
+            android:screenOrientation="unspecified"
+            android:theme="@style/Theme.Xnotes" />
+        <activity
             android:name=".EditorActivity"
             android:exported="true"
             android:launchMode="singleTask"
@@ -77,9 +80,7 @@
             android:hardwareAccelerated="true"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|density|uiMode"
             android:windowSoftInputMode="adjustResize">
-            <!-- Android 14+ Notes role (RoleManager.ROLE_NOTES), lock-screen quick note, and stylus shortcut.
-                 EditorActivity drops showWhenLocked programmatically for normal launches and guards existing
-                 notes behind the keyguard whenever opened from a locked screen. -->
+            <!-- Android 14+ Notes role (RoleManager.ROLE_NOTES), lock-screen quick note, and stylus shortcut. -->
             <intent-filter>
                 <action android:name="android.intent.action.CREATE_NOTE" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -100,7 +101,7 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="image/*" />
             </intent-filter>
-            <!-- "Share" plain text or a .txt file to Nitepad: save as a new note or append to an existing note. -->
+            <!-- "Share" plain text or a .txt file to xnotes: save as a new note or append to an existing note. -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -121,7 +122,7 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:mimeType="application/pdf" />
             </intent-filter>
-            <!-- "Share" a PDF to Nitepad: same import. -->
+            <!-- "Share" a PDF to xnotes: same import. -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />

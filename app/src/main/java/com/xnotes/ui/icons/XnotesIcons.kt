@@ -271,7 +271,7 @@ object XnotesIcons {
     /** Two panes with a divider down the middle: opening a pair of files side by side. */
     val split = icon(rect(3.0, 3.0, 18.0, 18.0), "M12 3v18")
 
-    /** Four-point AI sparkle star matching Notepad's clean stroke aesthetic. */
+    /** AI sparkle used for selected-text and image-question actions. */
     val aiSparkle = icon(
         "M12 2.5L14.2 9.2L21 11.5L14.2 13.8L12 20.5L9.8 13.8L3 11.5L9.8 9.2Z",
         "M19 3v3",
@@ -424,7 +424,19 @@ object XnotesIcons {
     val github = icon("M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22")
     val heart = icon("M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78Z")
 
-    // Study / ExamSIDE browser (Lucide "graduation-cap" and "external-link").
+    // Exam Shield integrity icons (Lucide "shield", "shield-check", "shield-alert").
+    val shield = icon(
+        "M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z",
+    )
+    val shieldCheck = icon(
+        "M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z",
+        "m9 12 2 2 4-4",
+    )
+    val shieldAlert = icon(
+        "M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z",
+        "M12 8v4",
+        "M12 16h.01",
+    )
     val graduationCap = icon(
         "M21.42 10.922a1 1 0 0 0 -0.019 -1.838L12.83 5.18a2 2 0 0 0 -1.66 0L2.6 9.08a1 1 0 0 0 0 1.832l8.57 3.908a2 2 0 0 0 1.66 0z",
         "M22 10v6",
@@ -435,7 +447,20 @@ object XnotesIcons {
         "M10 14 21 3",
         "M18 13v6a2 2 0 0 1 -2 2H5a2 2 0 0 1 -2 -2V8a2 2 0 0 1 2 -2h6",
     )
-
+    val monitor = icon(
+        roundRect(2.0, 3.0, 20.0, 14.0, 2.0),
+        "M8 21h8",
+        "M12 17v4",
+    )
+    val smartphone = icon(
+        roundRect(5.0, 2.0, 14.0, 20.0, 2.0),
+        "M12 18h0.01",
+    )
+    val clipboardCheck = icon(
+        roundRect(8.0, 2.0, 8.0, 4.0, 1.0),
+        "M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2H6a2 2 0 0 1 -2 -2V6a2 2 0 0 1 2 -2h2",
+        "M9 14l2 2 4 -4",
+    )
     // Spotify study player & desktop/mobile mode icons.
     // Spotify mark (24x24 viewBox scaled slightly to match the 20dp optical box of the line icons).
     val spotify: ImageVector = run {
@@ -466,34 +491,4 @@ object XnotesIcons {
             addPath(pathData = nodes, fill = SolidColor(Color.White))
         }.build()
     }
-    val monitor = icon(
-        roundRect(2.0, 3.0, 20.0, 14.0, 2.0),
-        "M8 21h8",
-        "M12 17v4",
-    )
-    val smartphone = icon(
-        roundRect(5.0, 2.0, 14.0, 20.0, 2.0),
-        "M12 18h0.01",
-    )
-
-    // JEE Mock Tests icon (Lucide "clipboard-check").
-    val clipboardCheck = icon(
-        roundRect(8.0, 2.0, 8.0, 4.0, 1.0),
-        "M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2H6a2 2 0 0 1 -2 -2V6a2 2 0 0 1 2 -2h2",
-        "M9 14l2 2 4 -4",
-    )
-
-    // Exam Shield integrity icons (Lucide "shield", "shield-check", "shield-alert").
-    val shield = icon(
-        "M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z",
-    )
-    val shieldCheck = icon(
-        "M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z",
-        "m9 12 2 2 4-4",
-    )
-    val shieldAlert = icon(
-        "M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z",
-        "M12 8v4",
-        "M12 16h.01",
-    )
 }

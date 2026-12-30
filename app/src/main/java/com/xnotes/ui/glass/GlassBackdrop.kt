@@ -9,15 +9,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.unit.IntSize
 import android.view.View
 
 /**
@@ -28,10 +25,8 @@ import android.view.View
 @Stable
 class GlassBackdrop internal constructor(internal val layer: GraphicsLayer, internal val window: View) {
     internal var coords: LayoutCoordinates? = null
-    internal var lastPos: Offset = Offset.Unspecified
-    internal var lastSize: IntSize = IntSize.Zero
 
-    /** Bumped whenever the backdrop actually moves or resizes in the window, so glass redraws aligned. */
+    /** Bumped whenever the backdrop moves in the window, so glass reading it redraws aligned. */
     internal var moved by mutableIntStateOf(0)
 }
 
@@ -57,13 +52,7 @@ internal fun glassHere(): Boolean = LocalGlassLook.current.shown && reachableBac
 fun Modifier.glassSource(backdrop: GlassBackdrop): Modifier = this
     .onGloballyPositioned {
         backdrop.coords = it
-        val pos = it.positionInWindow()
-        val sz = it.size
-        if (pos != backdrop.lastPos || sz != backdrop.lastSize) {
-            backdrop.lastPos = pos
-            backdrop.lastSize = sz
-            backdrop.moved++
-        }
+        backdrop.moved++
     }
     .drawWithContent {
         backdrop.layer.record { this@drawWithContent.drawContent() }

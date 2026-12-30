@@ -16,8 +16,9 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        maven { url = uri("https://jitpack.io") }
     }
 }
 
-rootProject.name = "Notepad"
-include(":app")
+rootProject.name = "xnotes"
+include(":app", ":feature-hourly")

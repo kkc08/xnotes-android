@@ -1,1 +1,1 @@
-Handwriting notes, PDFs, ExamSIDE PYQs & Spotify with background playback.
+Handwriting notes and sketching app with stylus support
