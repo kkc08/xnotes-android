@@ -347,7 +347,7 @@ jobs:
               ;;
             *)
               PKG="com.nitepad"
-              LABEL="Nitepad"
+              LABEL="Notepad"
               FILE_BRAND="nitepad"
               ;;
           esac
@@ -448,9 +448,9 @@ jobs:
           write_notes() {
             local out="$1"
             cat > "$out" <<EOF
-          ## Nitepad ${TAG} (versionCode ${C})
+          ## Notepad ${TAG} (versionCode ${C})
 
-          Nitepad ships in **six verified variants** (built on [xnotes-android](https://github.com/shardulvs/xnotes-android) by Shardul Vikram Singh, MIT License): **Nitepad**, **Notepad** (side-by-side \`com.nitepad.notepad\`, updates \`v1.2.2\` Notepad in place), and **Notepad (ZUI ID)** (\`com.zui.notes\`, see signing note below), each **With Spotify** or **Without Spotify**. Both Notepad brands use the \`Notepad\` app name and golden-yellow adaptive notepad icon.
+          Notepad ships in **six verified variants** (built on [xnotes-android](https://github.com/shardulvs/xnotes-android) by Shardul Vikram Singh, MIT License): **Nitepad**, **Notepad** (side-by-side \`com.nitepad.notepad\`, updates \`v1.2.2\` Notepad in place), and **Notepad (ZUI ID)** (\`com.zui.notes\`, see signing note below), each **With Spotify** or **Without Spotify**. Both Notepad brands use the \`Notepad\` app name and golden-yellow adaptive notepad icon.
 
           ### Variants & Downloads
 
@@ -516,7 +516,7 @@ jobs:
 
           if [ -n "$EXPLICIT_TAG" ]; then
             write_notes "$RUNNER_TEMP/notes.md"
-            FLAGS=(--title "Nitepad ${TAG}" --notes-file "$RUNNER_TEMP/notes.md" --target "$GITHUB_SHA")
+            FLAGS=(--title "Notepad ${TAG}" --notes-file "$RUNNER_TEMP/notes.md" --target "$GITHUB_SHA")
             if [ "${{ inputs.prerelease }}" = "true" ]; then
               FLAGS+=(--prerelease)
             else
@@ -535,7 +535,7 @@ jobs:
               gh api -X PATCH "repos/${GITHUB_REPOSITORY}/releases/${REL_ID}" \
                 -f tag_name="$TAG" \
                 -f target_commitish="$GITHUB_SHA" \
-                -f name="Nitepad ${TAG}" \
+                -f name="Notepad ${TAG}" \
                 -F body=@"$RUNNER_TEMP/notes.md" \
                 -F draft=false \
                 -F prerelease="$IS_PRE" \
