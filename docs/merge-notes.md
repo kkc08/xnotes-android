@@ -66,3 +66,39 @@ repo, on top of the GitHub PDF importer that already lived here.
 4. Package identity: the default variants are now `com.nitepad` / `com.nitepad.notepad`; the old
    `com.zui.notes` id is the `notepadZui` flavour (with the `+2,000,000,000` versionCode offset).
    Change `applicationId`/flavours in `app/build.gradle.kts` if you want a different default.
+
+## Build verification (GitHub Actions, run 52693312321)
+
+The merged tree was built by `.github/workflows/android-release.yml` on this branch:
+
+| Job | Result |
+|---|---|
+| Unit tests & Kotlin (JVM tests + release Kotlin/resources/manifests for all 6 variants) | ✅ success |
+| ExamSIDE isolation & ES5 script checks (`tools/test-exam-isolation.mjs`) | ✅ success |
+| Merged manifests across all 6 variants | ✅ success |
+| Android Lint (advisory) | ✅ success |
+| Build & verify release APKs — all six `brand` × `edition` jobs | ✅ success |
+| Package & publish release (24 APKs + `SHA256SUMS.txt`) | ✅ success |
+
+Release: <https://github.com/kkc08/xnotes-android/releases/tag/v2.0.0>
+
+Every APK passed `tools/verify-apk.sh`: package id, launcher label, `versionName/versionCode`,
+`minSdk..targetSdk`, ABI set, v2+v3 signature, 16 KB ELF page alignment, ART baseline profile and
+zipalign — and the `nospotify` builds are asserted to contain no Spotify service while the `spotify`
+builds are asserted to contain it.
+
+### Study Tube / YouTube tab check
+
+`grep -rni "studytube\|study_tube\|study tube" app/src` returns nothing (the only `youtube` hits are
+link-detection hosts in `LinkFinder`/`SpotifyUrl` and their tests). The 3-tap importer still has
+exactly three tabs (`GITHUB`, `WEB`, `DOWNLOADS`), and the study section of the sidebar holds
+**ExamSIDE** and **Mock Tests** only.
+
+### Bugs found and fixed during this pass
+
+1. `tools/verify-apk.sh` asserts the launcher label, and the workflow expected `Nitepad` for the
+   `com.nitepad` brand while this build brands the app **Notepad** — the release would have failed
+   verification. All three brands now expect `Notepad`, and release titles say "Notepad".
+2. `AboutPane` still pointed its repo/issue/licence links at `HrM322/Nitepad`; now this repository.
+3. CI previously ran a second, flavour-less `build-apk.yml` that can no longer assemble
+   (`assembleRelease`); removed in favour of the variant-aware workflow.
