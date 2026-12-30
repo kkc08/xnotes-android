@@ -447,6 +447,9 @@ private fun BackstageContent(
             { selectView(BackstageView.REPO_IMPORT) },
             browserFullscreen = fullscreenBrowser,
             onBrowserFullscreenChanged = onBrowserFullscreenChanged,
+            examSide = examSide,
+            spotify = spotify,
+            mockExam = mockExam,
         )
 
         if (!fullscreenBrowser) {
@@ -665,6 +668,9 @@ private fun BackstageMain(
     onOpenRepoImport: () -> Unit,
     browserFullscreen: Boolean,
     onBrowserFullscreenChanged: (Boolean) -> Unit,
+    examSide: ExamSideSession? = null,
+    spotify: SpotifySession? = null,
+    mockExam: com.xnotes.ui.mock.MockExamSession? = null,
 ) {
     val palette = LocalPalette.current
     Column(modifier) {
