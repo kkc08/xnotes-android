@@ -421,12 +421,6 @@ internal fun SpotifyPane(
                         ) {
                             menuOpen = false; session.toggleBackgroundPlayback()
                         }
-                        MenuItem(
-                            stringResource(if (session.desktopMode) R.string.spotify_mobile_site else R.string.spotify_desktop_site),
-                            if (session.desktopMode) XnotesIcons.smartphone else XnotesIcons.monitor,
-                        ) {
-                            menuOpen = false; session.toggleDesktopMode()
-                        }
                         if (compactPane && onSwapSides != null && !showSwap) {
                             MenuItem(stringResource(R.string.examside_swap_sides), XnotesIcons.swapSides) {
                                 menuOpen = false; onSwapSides()
@@ -493,12 +487,6 @@ internal fun SpotifyPane(
         }
 
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().clipToBounds().background(surfaceColor)) {
-            val paneWidthDp = maxWidth.value.toInt()
-            LaunchedEffect(mounted, paneWidthDp) {
-                if (!mounted || paneWidthDp <= 0) return@LaunchedEffect
-                kotlinx.coroutines.delay(140)
-                session.updateViewportWidth(paneWidthDp)
-            }
             if (mounted && (session.webViewAlive || session.errorText == null)) {
                 key(session.viewGeneration) {
                     val tokenHolder = remember { intArrayOf(0) }

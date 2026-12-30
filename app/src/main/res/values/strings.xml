@@ -1635,11 +1635,10 @@
     <string name="spotify_action_play">Play</string>
     <string name="spotify_action_play_pause">Play / Pause</string>
     <string name="spotify_action_previous">Previous</string>
-    <string name="spotify_auth_tip">Tip: sign in with your Google account once and the player stays signed in.</string>
+    <string name="spotify_auth_tip">Sign in once with Google. If Google refuses, update Android System WebView from the Play Store and try again.</string>
     <string name="spotify_bg_off">Background playback: Off</string>
     <string name="spotify_bg_on">Background playback: On</string>
     <string name="spotify_credit_line">Music player: YouTube Music</string>
-    <string name="spotify_desktop_site">Desktop site</string>
     <string name="spotify_error_body">YouTube Music needs an active internet connection. Check your connection and try again.</string>
     <string name="spotify_error_title">Couldn\'t load YouTube Music</string>
     <string name="spotify_hide">Hide YouTube Music (keeps playing)</string>
@@ -1647,7 +1646,6 @@
     <string name="spotify_listen">Note</string>
     <string name="spotify_listen_with_note">Listen beside a note</string>
     <string name="spotify_login">Sign in with Google</string>
-    <string name="spotify_mobile_site">Mobile site</string>
     <string name="spotify_notification_channel">YouTube Music playback</string>
     <string name="spotify_notification_paused">Paused · tap to open</string>
     <string name="spotify_notification_subtitle">Playing in background · tap to open</string>

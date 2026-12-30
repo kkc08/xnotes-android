@@ -1,0 +1,4 @@
+- Google sign-in in the music pane now works: the pane presents itself as a trusted Chromium browser (Edge for Android) instead of a WebView or a fake "Chrome".
+- The music pane uses YouTube Music's normal mobile layout, so the home screen no longer shows a black, unrendered half.
+- The desktop/mobile switch is gone from the pane menu; it was what forced the broken scaled desktop layout.
+- Still no address bar and no search field — navigation stays limited to page links plus back/forward/home.

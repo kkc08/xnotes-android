@@ -135,8 +135,6 @@ class SpotifySession(context: Context) {
         private set
     var errorText by mutableStateOf<String?>(null)
         private set
-    var desktopMode by mutableStateOf(true)
-        private set
     var backgroundPlayback by mutableStateOf(true)
         private set
     var signedIn by mutableStateOf(false)
@@ -176,8 +174,6 @@ class SpotifySession(context: Context) {
     private var stoppedWithoutBg = false
     private var serviceStarted = false
     private var lastAuthCheckMs: Long = 0L
-    private var lastPaneWidthDp: Int = 0
-    private var lastAppliedViewportKey: String? = null
     private var mediaSession: MediaSession? = null
     private var noisyRegistered = false
     private var lastMediaSnapshot: SpotifyUrl.MediaSnapshot? = null
@@ -253,9 +249,6 @@ class SpotifySession(context: Context) {
             wv.post {
                 wv.requestLayout()
                 wv.invalidate()
-            }
-            if (lastPaneWidthDp > 0 && !loading) {
-                applySplitViewport(wv, currentUrl, force = false)
             }
         }
         val token = ++hostToken
@@ -409,67 +402,6 @@ class SpotifySession(context: Context) {
         signedIn = false
         title = ""
         load(SPOTIFY_HOME_URL)
-    }
-
-    fun toggleDesktopMode() {
-        desktopMode = !desktopMode
-        lastAppliedViewportKey = null
-        val wv = webView ?: return
-        wv.settings.userAgentString = resolvedUserAgent()
-        errorText = null
-        wv.reload()
-    }
-
-    /**
-     * Records the visible WebView pane width (dp) so `music.youtube.com` in desktop mode scales to
-     * fit narrow split-screen panes instead of clipping playback controls off-screen.
-     */
-    internal fun updateViewportWidth(widthDp: Int) {
-        val clamped = widthDp.coerceAtLeast(0)
-        if (clamped == lastPaneWidthDp) return
-        lastPaneWidthDp = clamped
-        applySplitViewport(webView, currentUrl, force = false)
-    }
-
-    private fun applySplitViewport(view: WebView?, url: String?, force: Boolean) {
-        val wv = view ?: return
-        // Never touch viewport or CSS on login, OAuth, or third-party pages.
-        if (!SpotifyUrl.isWebPlayerUrl(url)) {
-            lastAppliedViewportKey = null
-            return
-        }
-        val spec = SpotifyUrl.splitViewportSpec(url, desktopMode, lastPaneWidthDp)
-        val key = spec?.metaContent ?: "default"
-        if (!force && key == lastAppliedViewportKey) return
-        lastAppliedViewportKey = key
-        val content = spec?.metaContent ?: "width=device-width, initial-scale=1, maximum-scale=2.5, user-scalable=yes"
-        val enableCss = spec != null
-        val js = """
-            (function(){
-              var head = document.head || document.documentElement;
-              if (!head) return;
-              var meta = document.querySelector('meta[name="viewport"]');
-              if (!meta) {
-                meta = document.createElement('meta');
-                meta.name = 'viewport';
-                head.appendChild(meta);
-              }
-              if (meta.content !== '$content') meta.content = '$content';
-              var id = 'nitepad-split-fit';
-              var st = document.getElementById(id);
-              if ($enableCss) {
-                if (!st) {
-                  st = document.createElement('style');
-                  st.id = id;
-                  st.textContent = 'html,body{overflow-x:auto !important;min-height:100% !important;}';
-                  head.appendChild(st);
-                }
-              } else if (st && st.parentNode) {
-                st.parentNode.removeChild(st);
-              }
-            })();
-        """.trimIndent()
-        wv.evaluateJavascript(js, null)
     }
 
     fun toggleBackgroundPlayback() {
@@ -638,7 +570,6 @@ class SpotifySession(context: Context) {
             runCatching { wv.destroy() }
         }
         webView = null
-        lastAppliedViewportKey = null
         webViewAlive = false
         started = false
         loading = false
@@ -669,12 +600,7 @@ class SpotifySession(context: Context) {
     private fun isOnSpotifyHost(): Boolean =
         SpotifyUrl.isSpotifyHost(runCatching { Uri.parse(currentUrl).host }.getOrNull())
 
-    private fun resolvedUserAgent(): String? =
-        if (desktopMode) {
-            SpotifyUrl.desktopUserAgent(defaultUserAgent)
-        } else {
-            SpotifyUrl.mobileUserAgent(defaultUserAgent) ?: defaultUserAgent
-        }
+    private fun resolvedUserAgent(): String = SpotifyUrl.browserUserAgent(defaultUserAgent)
 
     private fun flushCookies() {
         cookieScope.launch {
@@ -1252,7 +1178,7 @@ class SpotifySession(context: Context) {
             mediaPlaybackRequiresUserGesture = false
             setSupportMultipleWindows(true)
             javaScriptCanOpenWindowsAutomatically = true
-            loadWithOverviewMode = true
+            loadWithOverviewMode = false
             useWideViewPort = true
             builtInZoomControls = true
             displayZoomControls = false
@@ -1325,7 +1251,6 @@ class SpotifySession(context: Context) {
                 syncNotificationTitle()
                 syncNav(view)
                 val targetUrl = url ?: currentUrl
-                applySplitViewport(view, targetUrl, force = true)
                 applyMediaObserver(view, targetUrl)
             }
 
@@ -1336,7 +1261,6 @@ class SpotifySession(context: Context) {
                 syncNotificationTitle()
                 syncNav(view)
                 val targetUrl = url ?: currentUrl
-                applySplitViewport(view, targetUrl, force = false)
                 applyMediaObserver(view, targetUrl)
             }
 
@@ -1354,7 +1278,6 @@ class SpotifySession(context: Context) {
                     releaseMediaSession()
                     webView = null
                     webViewAlive = false
-                    lastAppliedViewportKey = null
                     loading = false
                     progress = 0
                     canGoBack = false
@@ -1439,8 +1362,10 @@ class SpotifySession(context: Context) {
         with(popup.settings) {
             javaScriptEnabled = true
             domStorageEnabled = true
+            databaseEnabled = true
+            mediaPlaybackRequiresUserGesture = false
             setSupportMultipleWindows(false)
-            loadWithOverviewMode = true
+            loadWithOverviewMode = false
             useWideViewPort = true
             builtInZoomControls = true
             displayZoomControls = false

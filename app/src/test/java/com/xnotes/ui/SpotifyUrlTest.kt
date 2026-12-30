@@ -126,35 +126,33 @@ class SpotifyUrlTest {
     }
 
     @Test
-    fun userAgentsStripEmbeddedWebViewMarkersAndReuseChromeVersion() {
+    fun userAgentPresentsATrustedChromiumBrowserWithoutWebViewMarkers() {
         val androidWv = "Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/AP2A.240805.005; wv) " +
             "AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/128.0.6613.88 Mobile Safari/537.36"
-        val desktop = SpotifyUrl.desktopUserAgent(androidWv)
+        val ua = SpotifyUrl.browserUserAgent(androidWv)
         assertEquals(
-            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.6613.88 Safari/537.36",
-            desktop,
+            "Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/AP2A.240805.005) AppleWebKit/537.36 " +
+                "(KHTML, like Gecko) Chrome/128.0.6613.88 Mobile Safari/537.36 EdgA/128.0.2903.87",
+            ua,
         )
-        // Google refuses sign-in for WebView-marked agents; the pane's UA must look like plain Chrome.
-        assertFalse(desktop.contains("Mobile"))
-        assertFalse(desktop.contains("; wv"))
-        assertFalse(desktop.contains("Version/4.0"))
-        assertFalse(desktop.contains("Android"))
+        // Google refuses every UA carrying the WebView markers, and also refuses a cleaned "Chrome"
+        // impersonation; the pane therefore presents a browser Google trusts on the same engine.
+        assertFalse(ua.contains("; wv"))
+        assertFalse(ua.contains("Version/4.0"))
+        assertFalse(ua.contains("Android WebView"))
+        assertTrue(ua.contains("EdgA/128.0.2903.87"))
+        assertTrue(ua.contains("Chrome/128.0.6613.88"))
 
+        val fallback = SpotifyUrl.browserUserAgent(null)
+        assertTrue(fallback.contains("Chrome/"))
+        assertTrue(fallback.contains("EdgA/"))
+        assertFalse(fallback.contains("; wv"))
+
+        // The stripped mobile UA is still available on its own (used as the base of the above).
         val mobile = SpotifyUrl.mobileUserAgent(androidWv)!!
-        assertEquals(
-            "Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/AP2A.240805.005) " +
-                "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.6613.88 Mobile Safari/537.36",
-            mobile,
-        )
         assertFalse(mobile.contains("wv"))
         assertFalse(mobile.contains("Version/4.0"))
-        assertTrue(mobile.contains("Chrome/128.0.6613.88"))
         assertNull(SpotifyUrl.mobileUserAgent(null))
-
-        val fallback = SpotifyUrl.desktopUserAgent(null)
-        assertTrue(fallback.contains("X11; Linux x86_64"))
-        assertTrue(fallback.contains("Chrome/"))
-        assertFalse(fallback.contains("wv"))
     }
 
     @Test
@@ -202,35 +200,13 @@ class SpotifyUrlTest {
     }
 
     @Test
-    fun splitViewportSpecScalesOnlyDesktopWebPlayerInNarrowPanes() {
+    fun webPlayerUrlMatchesOnlyTheMusicSite() {
         assertTrue(SpotifyUrl.isWebPlayerUrl("https://music.youtube.com/"))
         assertTrue(SpotifyUrl.isWebPlayerUrl("https://music.youtube.com/watch?v=abc"))
         assertFalse(SpotifyUrl.isWebPlayerUrl("http://music.youtube.com/"))
         assertFalse(SpotifyUrl.isWebPlayerUrl("https://www.youtube.com/watch?v=abc"))
         assertFalse(SpotifyUrl.isWebPlayerUrl("https://accounts.google.com/ServiceLogin"))
         assertFalse(SpotifyUrl.isWebPlayerUrl(null))
-
-        val narrow = SpotifyUrl.splitViewportSpec("https://music.youtube.com/watch?v=1", desktopMode = true, paneWidthDp = 500)!!
-        assertEquals(SpotifyUrl.DESKTOP_FIT_WIDTH_DP, narrow.widthPx)
-        assertEquals(0.5f, narrow.initialScale, 0.001f)
-        assertTrue(narrow.metaContent.contains("width=1000"))
-        assertTrue(narrow.metaContent.contains("initial-scale=0.5000"))
-
-        val ultraNarrow =
-            SpotifyUrl.splitViewportSpec("https://music.youtube.com/", desktopMode = true, paneWidthDp = 180)!!
-        assertEquals(SpotifyUrl.DESKTOP_FIT_MIN_SCALE, ultraNarrow.initialScale, 0.0001f)
-
-        assertNull(SpotifyUrl.splitViewportSpec("https://music.youtube.com/", desktopMode = true, paneWidthDp = 1000))
-        assertNull(SpotifyUrl.splitViewportSpec("https://music.youtube.com/", desktopMode = true, paneWidthDp = 1100))
-        assertNull(SpotifyUrl.splitViewportSpec("https://music.youtube.com/", desktopMode = false, paneWidthDp = 420))
-        assertNull(SpotifyUrl.splitViewportSpec("https://music.youtube.com/", desktopMode = true, paneWidthDp = 0))
-        assertNull(
-            SpotifyUrl.splitViewportSpec(
-                "https://accounts.google.com/ServiceLogin",
-                desktopMode = true,
-                paneWidthDp = 420,
-            ),
-        )
     }
 
     @Test

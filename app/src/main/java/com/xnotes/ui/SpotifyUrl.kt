@@ -4,7 +4,7 @@ import java.net.URI
 import java.util.Locale
 import kotlin.math.abs
 
-/** Routing outcome for a URL encountered inside the embedded Spotify WebView or its auth popup. */
+/** Routing outcome for a URL encountered inside the embedded music WebView or its auth popup. */
 internal sealed class SpotifyNavigation {
     data object Allow : SpotifyNavigation()
     data class UpgradeHttps(val url: String) : SpotifyNavigation()
@@ -13,27 +13,8 @@ internal sealed class SpotifyNavigation {
 }
 
 /**
- * Computed `<meta name="viewport">` parameters used to fit Spotify's desktop Web Player cleanly
- * inside a narrow split pane without clipping playback controls off-screen.
- */
-internal data class SpotifyViewportSpec(
-    val widthPx: Int,
-    val initialScale: Float,
-    val minScale: Float,
-) {
-    val metaContent: String
-        get() = String.format(
-            Locale.US,
-            "width=%d, initial-scale=%.4f, minimum-scale=%.4f, maximum-scale=2.5, user-scalable=yes",
-            widthPx,
-            initialScale,
-            minScale,
-        )
-}
-
-/**
  * Pure-Kotlin URL routing, protected-media origin checks, cookie inspection, notification copy, and
- * user-agent helpers for the embedded Spotify Web Player. Kept free of `android.*` types for direct
+ * user-agent helpers for the embedded YouTube Music pane. Kept free of `android.*` types for direct
  * JVM unit testing.
  */
 internal object SpotifyUrl {
@@ -195,18 +176,32 @@ internal object SpotifyUrl {
     }
 
     /**
-     * Builds a desktop Chrome User-Agent from the device WebView's own Chromium version. It carries
-     * no `; wv` marker, which is what Google's sign-in and anti-bot checks look for: with the plain
-     * WebView UA they refuse ("this browser may not be secure"), with this one YouTube Music treats
-     * the pane as an ordinary Chrome browser.
+     * User-Agent for the pane: a mainstream Chromium browser (Microsoft Edge for Android) rather
+     * than the WebView default or a bare "Chrome" impersonation.
+     *
+     * Why this specific shape matters for Google sign-in:
+     *  - a WebView UA carries `; wv` / `Version/4.0`, and Google refuses those outright;
+     *  - a *cleaned* "Chrome" UA is also refused ("This browser or app may not be secure"), because
+     *    Google then runs its strict "is this really Chrome?" fingerprint check, which an embedded
+     *    engine cannot pass;
+     *  - a UA for a browser Google already trusts, on the engine the pane really runs (Chromium, at
+     *    the version the device's own WebView reports), passes that check.
+     *
+     * The `EdgA/` token keeps the claim honest and lets YouTube Music serve its normal mobile UI.
      */
-    fun desktopUserAgent(defaultUserAgent: String?): String {
-        val version = defaultUserAgent
-            ?.let { CHROME_VERSION.find(it)?.groupValues?.getOrNull(1) }
-            ?.takeIf { it.isNotBlank() }
-            ?: FALLBACK_CHROME_VERSION
-        return "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$version Safari/537.36"
+    fun browserUserAgent(defaultUserAgent: String?): String {
+        val version = chromeVersion(defaultUserAgent)
+        val major = version.substringBefore('.')
+        val base = mobileUserAgent(defaultUserAgent)
+            ?: "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$version Mobile Safari/537.36"
+        return "$base EdgA/$major.0.2903.87"
     }
+
+    /** Chromium version to advertise: the device WebView's own, so the UA never claims a newer engine. */
+    private fun chromeVersion(defaultUserAgent: String?): String = defaultUserAgent
+        ?.let { CHROME_VERSION.find(it)?.groupValues?.getOrNull(1) }
+        ?.takeIf { it.isNotBlank() }
+        ?: FALLBACK_CHROME_VERSION
 
     /**
      * Strips only the embedded-WebView markers (`; wv` and `Version/4.0`) from the device's default
@@ -270,32 +265,11 @@ internal object SpotifyUrl {
         return true
     }
 
-    /** Virtual desktop width (CSS px) used when scaling `music.youtube.com` into a narrow split pane. */
-    const val DESKTOP_FIT_WIDTH_DP = 1000
-    /** Lower bound on automatic split-pane zoom-out so controls stay legible; users can pan horizontally below this. */
-    const val DESKTOP_FIT_MIN_SCALE = 0.35f
-
     /** True only for HTTPS `music.youtube.com` (never auth, account or third-party hosts). */
     fun isWebPlayerUrl(url: String?): Boolean {
         if (url.isNullOrBlank()) return false
         val uri = runCatching { URI(url) }.getOrNull() ?: return false
         return uri.scheme.equals("https", ignoreCase = true) && normalizeHost(uri.host) == "music.youtube.com"
-    }
-
-    /**
-     * Returns a scaled desktop viewport spec when `open.spotify.com` is shown in desktop mode inside
-     * a pane narrower than [DESKTOP_FIT_WIDTH_DP]. Returns null for auth/OAuth pages, mobile mode,
-     * and wide panes so the page renders at its native 1:1 viewport.
-     */
-    fun splitViewportSpec(url: String?, desktopMode: Boolean, paneWidthDp: Int): SpotifyViewportSpec? {
-        if (!desktopMode || paneWidthDp <= 0 || paneWidthDp >= DESKTOP_FIT_WIDTH_DP) return null
-        if (!isWebPlayerUrl(url)) return null
-        val scale = (paneWidthDp.toFloat() / DESKTOP_FIT_WIDTH_DP.toFloat()).coerceIn(DESKTOP_FIT_MIN_SCALE, 1f)
-        return SpotifyViewportSpec(
-            widthPx = DESKTOP_FIT_WIDTH_DP,
-            initialScale = scale,
-            minScale = minOf(scale, DESKTOP_FIT_MIN_SCALE),
-        )
     }
 
     /** Structured track metadata reported to Android's `MediaSession` and media notification. */
