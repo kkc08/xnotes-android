@@ -176,3 +176,41 @@ the overflow menu (home, web player root, account, background playback, desktop/
 site, open in browser, copy link, sign out, stop & close). Every in-page navigation is
 routed through `SpotifyUrl.classifyNavigation`, which blocks non-HTTP(S) schemes and hands
 non-YouTube/Google main-frame URLs to the system browser instead of the pane.
+
+## v2.1.3 — Google sign-in accepted, no forced desktop layout
+
+Two reports, one cause each.
+
+**"This browser or app may not be secure."** `v2.1.2` presented a cleaned *desktop Chrome* UA.
+Google refuses two things in that area: a UA carrying the WebView markers (`; wv`,
+`Version/4.0`), and a UA that claims to be plain Chrome but fails Google's strict Chrome
+fingerprint check — which an embedded engine always does, and which lands the request on
+`accounts.google.com/v3/signin/rejected`. The pane now presents a browser Google already
+trusts on the same engine: **Microsoft Edge for Android** (`… Chrome/<device version> Mobile
+Safari/537.36 EdgA/<major>.0.2903.87`), the documented workaround for Google sign-in inside
+an Android WebView. It keeps the device WebView's real Chromium version, so no UA ever claims
+an engine the device cannot run.
+
+**"Half of the YouTube Music home screen is a black screen."** The fake desktop UA made
+YouTube Music serve its *desktop* web home — the one with a known blank/black content area —
+and the pane then rewrote that page's viewport meta to `width=1000` scaled down to the pane
+width. On a phone-width pane the result is a rendered sliver plus a large unrendered area.
+Fixed by removing the desktop path entirely:
+
+| Removed | Why |
+| --- | --- |
+| Desktop Chrome UA | Google rejects it; YouTube Music then serves the broken desktop home |
+| `toggleDesktopMode` + the menu's Desktop/Mobile site entry | Only existed to switch that UA |
+| `updateViewportWidth` / `applySplitViewport` / `splitViewportSpec` / `SpotifyViewportSpec` / `DESKTOP_FIT_*` | Rewrote the site's viewport meta and CSS after load — the black, unrendered half |
+| `loadWithOverviewMode = true` | Zoomed the whole page out instead of rendering it at pane width |
+
+The pane now renders YouTube Music's normal mobile layout at device width. The sign-in popup
+keeps the same UA and gains `databaseEnabled` + autoplay, matching the main pane.
+
+Unchanged: no address bar, no search field, `classifyNavigation` still blocks non-HTTP(S)
+schemes and externalises non-YouTube/Google main-frame links.
+
+Build: run [`52734037583`](https://github.com/kkc08/xnotes-android/actions/runs/52734037583) —
+unit tests, release build and APK verification green; `Notepad-2.1.3-com.zui.notes.apk`
+(34 136 630 B, package `com.zui.notes`, 2.1.3/93, signed v2+v3 with the same public dev key,
+`zipalign=ok`).
