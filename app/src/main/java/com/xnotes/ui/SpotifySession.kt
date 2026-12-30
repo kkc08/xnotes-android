@@ -52,6 +52,12 @@ internal const val SPOTIFY_SURFACE_ARGB = 0xFF030303.toInt()
 private const val MEDIA_BRIDGE_NAME = "NitepadMedia"
 private const val MAX_MEDIA_DURATION_MS = 24L * 60L * 60L * 1000L
 private const val MEDIA_SESSION_TAG = "NitepadMusic"
+
+/** How long one sign-in attempt may keep every navigation in-page before normal rules resume. */
+private const val AUTH_FLOW_TIMEOUT_MS = 10 * 60 * 1000L
+
+/** The page Google serves when it refuses an embedded browser. */
+private const val SIGNIN_REJECTED_PATH = "/signin/rejected"
 private const val MEDIA_SESSION_ACTIVITY_REQ = 44
 
 /**
@@ -139,6 +145,9 @@ class SpotifySession(context: Context) {
         private set
     var signedIn by mutableStateOf(false)
         private set
+    /** True when Google answered the sign-in with its "browser or app may not be secure" page. */
+    var authBlocked by mutableStateOf(false)
+        private set
     var started by mutableStateOf(false)
         private set
     var popupWebView by mutableStateOf<WebView?>(null)
@@ -174,6 +183,10 @@ class SpotifySession(context: Context) {
     private var stoppedWithoutBg = false
     private var serviceStarted = false
     private var lastAuthCheckMs: Long = 0L
+    /** Uptime deadline until which every HTTP(S) navigation is kept in-page (a sign-in is running). */
+    private var authFlowUntil: Long = 0L
+    private var loginPrepDone = false
+    private var postLoginReload = false
     private var mediaSession: MediaSession? = null
     private var noisyRegistered = false
     private var lastMediaSnapshot: SpotifyUrl.MediaSnapshot? = null
@@ -367,6 +380,14 @@ class SpotifySession(context: Context) {
 
     fun openLogin() {
         closePopup()
+        // A half-cleared jar from an earlier attempt (or an aborted sign-out) makes Google reject the
+        // new flow, so start a fresh one from a clean Google/YouTube cookie set.
+        if (!signedIn && !loginPrepDone) {
+            loginPrepDone = true
+            clearPlayerCookies()
+        }
+        beginAuthFlow()
+        errorText = null
         load(SpotifyUrl.LOGIN_URL)
     }
 
@@ -375,11 +396,8 @@ class SpotifySession(context: Context) {
         load(SpotifyUrl.ACCOUNT_URL)
     }
 
-    /** Clears only the player's Google/YouTube cookies and origin storage (ExamSIDE sessions survive). */
-    fun signOut() {
-        closePopup()
-        stopService()
-        releaseMediaSession()
+    /** Clears the player's Google/YouTube cookies and origin storage (other panes keep their sessions). */
+    private fun clearPlayerCookies() {
         runCatching {
             val cm = CookieManager.getInstance()
             for (origin in SpotifyUrl.COOKIE_ORIGINS) {
@@ -399,6 +417,18 @@ class SpotifySession(context: Context) {
             storage.deleteOrigin("https://accounts.google.com")
             storage.deleteOrigin("https://myaccount.google.com")
         }
+    }
+
+    /** Signs the player out: drops its cookies, stops playback and returns to a signed-out player. */
+    fun signOut() {
+        closePopup()
+        stopService()
+        releaseMediaSession()
+        clearPlayerCookies()
+        loginPrepDone = false
+        postLoginReload = false
+        authBlocked = false
+        endAuthFlow()
         signedIn = false
         title = ""
         load(SPOTIFY_HOME_URL)
@@ -597,10 +627,21 @@ class SpotifySession(context: Context) {
         if (wv == null) viewGeneration++ else wv.loadUrl(url)
     }
 
+    /** True while a sign-in flow is in flight, or while an auth page is on screen. */
+    private val authFlowActive: Boolean
+        get() = SystemClock.uptimeMillis() < authFlowUntil || SpotifyUrl.isAuthPage(currentUrl)
+
+    private fun beginAuthFlow() {
+        authFlowUntil = SystemClock.uptimeMillis() + AUTH_FLOW_TIMEOUT_MS
+        authBlocked = false
+    }
+
+    private fun endAuthFlow() {
+        authFlowUntil = 0L
+    }
+
     private fun isOnSpotifyHost(): Boolean =
         SpotifyUrl.isSpotifyHost(runCatching { Uri.parse(currentUrl).host }.getOrNull())
-
-    private fun resolvedUserAgent(): String = SpotifyUrl.browserUserAgent(defaultUserAgent)
 
     private fun flushCookies() {
         cookieScope.launch {
@@ -611,6 +652,9 @@ class SpotifySession(context: Context) {
     private fun refreshAuthState(force: Boolean = false) {
         val now = SystemClock.uptimeMillis()
         if (!force && now - lastAuthCheckMs < 2_000L) return
+        // Do not re-read cookies while Google's own pages are on screen: they legitimately carry
+        // partial state and would flip the pane back to "signed out" mid-flow.
+        if (authFlowActive && !isOnSpotifyHost()) return
         lastAuthCheckMs = now
         cookieScope.launch {
             val authed = runCatching {
@@ -624,6 +668,18 @@ class SpotifySession(context: Context) {
             }.getOrNull() ?: return@launch
             withContext(Dispatchers.Main.immediate) {
                 if (authed != signedIn) signedIn = authed
+                if (authed) {
+                    loginPrepDone = false
+                    if (authFlowActive && !isOnSpotifyHost()) {
+                        // Signed in on a Google/YouTube page: go back to the player so YouTube's own
+                        // LOGIN_INFO cookie is minted and the library appears.
+                        endAuthFlow()
+                        if (!postLoginReload) {
+                            postLoginReload = true
+                            load(SPOTIFY_HOME_URL)
+                        }
+                    }
+                }
             }
         }
     }
@@ -1180,15 +1236,16 @@ class SpotifySession(context: Context) {
             javaScriptCanOpenWindowsAutomatically = true
             loadWithOverviewMode = false
             useWideViewPort = true
-            builtInZoomControls = true
+            builtInZoomControls = false
             displayZoomControls = false
             setSupportZoom(true)
             allowFileAccess = false
             allowContentAccess = false
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             cacheMode = WebSettings.LOAD_DEFAULT
-            userAgentString = resolvedUserAgent()
         }
+        // One consistent identity: UA + client hints + no `X-Requested-With` package header.
+        MusicBrowserIdentity.apply(wv, defaultUserAgent)
         // YouTube Music is natively dark; keep algorithmic darkening off so album art and
         // dark surfaces are never inverted.
         wv.setBackgroundColor(SPOTIFY_SURFACE_ARGB)
@@ -1211,12 +1268,25 @@ class SpotifySession(context: Context) {
         wv.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 val url = request?.url?.toString() ?: return false
-                return when (val decision = SpotifyUrl.classifyNavigation(url, request.isForMainFrame)) {
+                // While a sign-in runs, keep every HTTP(S) hop in-page: Google bounces through
+                // consent, captcha and country hosts, and leaving the pane drops the cookie.
+                val decision = if (authFlowActive) {
+                    SpotifyUrl.classifyAuthNavigation(url)
+                } else {
+                    SpotifyUrl.classifyNavigation(url, request.isForMainFrame)
+                }
+                return when (decision) {
                     SpotifyNavigation.Allow -> false
                     SpotifyNavigation.Block -> true
                     is SpotifyNavigation.UpgradeHttps -> {
-                        view?.loadUrl(decision.url)
-                        true
+                        // Only upgrade a deliberate, user-initiated load. Re-issuing a server redirect
+                        // (http -> https) can drop the Set-Cookie on the response that triggered it.
+                        if (request.hasGesture()) {
+                            view?.loadUrl(decision.url)
+                            true
+                        } else {
+                            false
+                        }
                     }
                     is SpotifyNavigation.OpenExternal -> {
                         onOpenExternal?.invoke(decision.url)
@@ -1231,10 +1301,35 @@ class SpotifySession(context: Context) {
                 errorText = null
                 if (!url.isNullOrBlank()) {
                     currentUrl = url
+                    if (url.contains(SIGNIN_REJECTED_PATH)) {
+                        authBlocked = true
+                        endAuthFlow()
+                    }
                     if (SpotifyUrl.isAuthPage(url)) {
+                        beginAuthFlow()
                         stopService()
                         releaseMediaSession()
+                        // Auth pages are the one place a lenient mixed-content policy and full
+                        // renderer priority are worth it: Google's flow loads resources from many
+                        // hosts and a throttled renderer stalls the flow.
+                        val settings = view?.settings
+                        if (settings != null) {
+                            runCatching { settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE }
+                        }
+                        runCatching {
+                            view?.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
+                        }
+                        // Google flushes cookies between hops; on the JVM side they only persist on
+                        // flush(), so pin them at every transition.
+                        flushCookies()
+                    } else {
+                        authBlocked = false
+                        val settings = view?.settings
+                        if (settings != null) {
+                            runCatching { settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW }
+                        }
                     }
+                    if (view != null) MusicBrowserIdentity.applyRequestedWithPolicy(view)
                 }
                 syncNav(view)
             }
@@ -1242,6 +1337,12 @@ class SpotifySession(context: Context) {
             override fun onPageFinished(view: WebView?, url: String?) {
                 loading = false
                 progress = 100
+                if (!url.isNullOrBlank() && SpotifyUrl.isSpotifyHost(runCatching { Uri.parse(url).host }.getOrNull())) {
+                    postLoginReload = false
+                    // Back on the player: the flow is over, so the pane returns to its locked-down
+                    // navigation policy immediately instead of after the timeout.
+                    endAuthFlow()
+                }
                 if (!url.isNullOrBlank()) {
                     currentUrl = url
                     if (SpotifyUrl.shouldFlushCookies(url)) flushCookies()
@@ -1268,7 +1369,12 @@ class SpotifySession(context: Context) {
                 if (request?.isForMainFrame == true) {
                     loading = false
                     progress = 0
-                    errorText = error?.description?.toString()?.takeIf { it.isNotBlank() } ?: ""
+                    // Keep the failing host visible: a blocked host and a dead network look identical
+                    // in the overlay otherwise.
+                    val reason = error?.description?.toString()?.takeIf { it.isNotBlank() } ?: ""
+                    errorText = listOf(reason, request.url.toString())
+                        .filter { it.isNotBlank() }
+                        .joinToString("\n")
                 }
             }
 
@@ -1282,7 +1388,7 @@ class SpotifySession(context: Context) {
                     progress = 0
                     canGoBack = false
                     canGoForward = false
-                    errorText = appContext.getString(R.string.webview_crashed)
+                    errorText = if (authFlowActive) null else appContext.getString(R.string.webview_crashed)
                     (view?.parent as? ViewGroup)?.removeView(view)
                     runCatching { view?.destroy() }
                     hostToken++
@@ -1367,24 +1473,34 @@ class SpotifySession(context: Context) {
             setSupportMultipleWindows(false)
             loadWithOverviewMode = false
             useWideViewPort = true
-            builtInZoomControls = true
+            builtInZoomControls = false
             displayZoomControls = false
             setSupportZoom(true)
             allowFileAccess = false
             allowContentAccess = false
-            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-            userAgentString = resolvedUserAgent()
+            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
         }
         runCatching {
             val cm = CookieManager.getInstance()
             cm.setAcceptCookie(true)
             cm.setAcceptThirdPartyCookies(popup, true)
         }
+        MusicBrowserIdentity.apply(popup, defaultUserAgent)
 
         popup.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 val url = request?.url?.toString() ?: return false
                 if (!request.isForMainFrame || url == "about:blank") return false
+                // The popup exists only for Google's flow. The moment it lands back on a YouTube
+                // Music page, commit the navigation in the main pane instead: that keeps the
+                // callback's Set-Cookie, which closing the popup would throw away.
+                val popupHost = runCatching { Uri.parse(url).host }.getOrNull()
+                if (SpotifyUrl.isBrowseHost(popupHost) && authFlowActive) {
+                    closePopup()
+                    endAuthFlow()
+                    load(url)
+                    return true
+                }
                 return when (val decision = SpotifyUrl.classifyPopupNavigation(url)) {
                     SpotifyNavigation.Allow -> false
                     SpotifyNavigation.Block -> {

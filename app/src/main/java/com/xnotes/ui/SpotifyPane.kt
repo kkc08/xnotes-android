@@ -477,10 +477,12 @@ internal fun SpotifyPane(
             ) {
                 Icon(XnotesIcons.lock, contentDescription = null, tint = accent, modifier = Modifier.size(14.dp))
                 Text(
-                    stringResource(R.string.spotify_auth_tip),
+                    stringResource(
+                        if (session.authBlocked) R.string.spotify_auth_blocked else R.string.spotify_auth_tip,
+                    ),
                     color = palette.textDim.toComposeColor(),
                     fontSize = 11.5.sp,
-                    maxLines = 2,
+                    maxLines = if (session.authBlocked) 3 else 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }

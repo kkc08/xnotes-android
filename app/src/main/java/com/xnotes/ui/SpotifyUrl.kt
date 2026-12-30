@@ -33,6 +33,9 @@ internal object SpotifyUrl {
     )
 
     private const val FALLBACK_CHROME_VERSION = "131.0.0.0"
+
+    /** Browser the pane presents; the client-hint brand list is set to match (see MusicBrowserIdentity). */
+    const val BROWSER_BRAND = "Microsoft Edge"
     private val CHROME_VERSION = Regex("Chrome/(\\d+(?:\\.\\d+)*)")
     private val WEBVIEW_TOKEN = Regex(";\\s*wv\\b")
     private val VERSION_TOKEN = Regex("\\bVersion/\\d+(?:\\.\\d+)*\\s*")
@@ -154,12 +157,21 @@ internal object SpotifyUrl {
 
     /** Cookie names Google sets once an account is signed in to YouTube / YouTube Music. */
     private val SESSION_COOKIE_NAMES = setOf(
+        // Google account cookies, in the order Google tends to set them.
         "SAPISID",
+        "APISID",
         "__Secure-3PSID",
         "__Secure-1PSID",
         "SID",
         "HSID",
         "SSID",
+        "LSID",
+        "SIDCC",
+        "__Secure-3PSIDTS",
+        "__Secure-1PSIDTS",
+        "__Host-GAPS",
+        // YouTube's own marker that the account is attached to the YouTube property.
+        "LOGIN_INFO",
         "sp_dc",
     )
 
@@ -198,7 +210,7 @@ internal object SpotifyUrl {
     }
 
     /** Chromium version to advertise: the device WebView's own, so the UA never claims a newer engine. */
-    private fun chromeVersion(defaultUserAgent: String?): String = defaultUserAgent
+    fun chromeVersion(defaultUserAgent: String?): String = defaultUserAgent
         ?.let { CHROME_VERSION.find(it)?.groupValues?.getOrNull(1) }
         ?.takeIf { it.isNotBlank() }
         ?: FALLBACK_CHROME_VERSION
@@ -233,6 +245,22 @@ internal object SpotifyUrl {
             }
         }
         return if (isForMainFrame) SpotifyNavigation.OpenExternal(url) else SpotifyNavigation.Allow
+    }
+
+    /**
+     * Navigation policy while a Google sign-in is in progress.
+     *
+     * Google's flow walks through hosts we cannot enumerate (country domains, consent pages,
+     * captcha and Workspace SSO endpoints). Externalising any one of them abandons the cookie jar
+     * and the session is never established, which looks exactly like a refusal. During the flow the
+     * pane therefore keeps *every* HTTP(S) navigation in-page and only enforces the scheme block.
+     */
+    fun classifyAuthNavigation(url: String): SpotifyNavigation {
+        val uri = runCatching { URI(url) }.getOrNull() ?: return SpotifyNavigation.Block
+        val scheme = uri.scheme?.lowercase(Locale.ROOT) ?: return SpotifyNavigation.Block
+        if (scheme != "https" && scheme != "http") return SpotifyNavigation.Block
+        if (normalizeHost(uri.host).isEmpty()) return SpotifyNavigation.Block
+        return SpotifyNavigation.Allow
     }
 
     fun classifyPopupNavigation(url: String): SpotifyNavigation =

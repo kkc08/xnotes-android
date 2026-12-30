@@ -1636,6 +1636,7 @@
     <string name="spotify_action_play_pause">Play / Pause</string>
     <string name="spotify_action_previous">Previous</string>
     <string name="spotify_auth_tip">Sign in once with Google. If Google refuses, update Android System WebView from the Play Store and try again.</string>
+    <string name="spotify_auth_blocked">Google refused the sign-in inside the app. Update Android System WebView from the Play Store, then retry — or open the page in your browser from the ⋮ menu.</string>
     <string name="spotify_bg_off">Background playback: Off</string>
     <string name="spotify_bg_on">Background playback: On</string>
     <string name="spotify_credit_line">Music player: YouTube Music</string>

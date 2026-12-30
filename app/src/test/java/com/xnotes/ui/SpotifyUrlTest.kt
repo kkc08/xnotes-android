@@ -126,6 +126,24 @@ class SpotifyUrlTest {
     }
 
     @Test
+    fun authFlowNavigationKeepsEveryGoogleHopInsideThePane() {
+        // While a sign-in is running, hosts we cannot enumerate (country domains, consent, captcha,
+        // Workspace SSO) must stay in-page: leaving the pane drops the cookies Google just set.
+        assertEquals(SpotifyNavigation.Allow, SpotifyUrl.classifyAuthNavigation("https://accounts.google.com/v3/signin/identifier"))
+        assertEquals(SpotifyNavigation.Allow, SpotifyUrl.classifyAuthNavigation("https://consent.youtube.com/m?continue=x"))
+        assertEquals(SpotifyNavigation.Allow, SpotifyUrl.classifyAuthNavigation("https://accounts.google.co.in/ServiceLogin"))
+        assertEquals(SpotifyNavigation.Allow, SpotifyUrl.classifyAuthNavigation("https://acme.okta.com/app/google/sso/saml"))
+        assertEquals(SpotifyNavigation.Allow, SpotifyUrl.classifyAuthNavigation("https://challenges.cloudflare.com/turnstile"))
+        assertEquals(SpotifyNavigation.Allow, SpotifyUrl.classifyAuthNavigation("http://accounts.google.com/ServiceLogin"))
+
+        // The scheme block still applies, so the pane never becomes a launcher.
+        assertEquals(SpotifyNavigation.Block, SpotifyUrl.classifyAuthNavigation("intent://open/#Intent;end"))
+        assertEquals(SpotifyNavigation.Block, SpotifyUrl.classifyAuthNavigation("javascript:alert(1)"))
+        assertEquals(SpotifyNavigation.Block, SpotifyUrl.classifyAuthNavigation("file:///etc/hosts"))
+        assertEquals(SpotifyNavigation.Block, SpotifyUrl.classifyAuthNavigation("https://"))
+    }
+
+    @Test
     fun userAgentPresentsATrustedChromiumBrowserWithoutWebViewMarkers() {
         val androidWv = "Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/AP2A.240805.005; wv) " +
             "AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/128.0.6613.88 Mobile Safari/537.36"
@@ -166,6 +184,8 @@ class SpotifyUrlTest {
         )
         assertFalse(SpotifyUrl.hasSessionCookie("PREF=tz=Asia.Kolkata; SAPISID=", null, "VISITOR_INFO1_LIVE=abc"))
         assertFalse(SpotifyUrl.hasSessionCookie("XSAPISID=secret"))
+        assertTrue(SpotifyUrl.hasSessionCookie("SIDCC=abc"))
+        assertTrue(SpotifyUrl.hasSessionCookie("LOGIN_INFO=abc; VISITOR_INFO1_LIVE=xyz"))
         assertFalse(SpotifyUrl.hasSessionCookie("", null))
 
         assertEquals(

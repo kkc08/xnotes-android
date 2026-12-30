@@ -214,3 +214,33 @@ Build: run [`52734037583`](https://github.com/kkc08/xnotes-android/actions/runs/
 unit tests, release build and APK verification green; `Notepad-2.1.3-com.zui.notes.apk`
 (34 136 630 B, package `com.zui.notes`, 2.1.3/93, signed v2+v3 with the same public dev key,
 `zipalign=ok`).
+
+## v2.1.4 — the pane stops contradicting itself
+
+`v2.1.3` spoofed the `User-Agent` header only. `WebSettings.setUserAgentString` does **not** touch
+User-Agent Client Hints, so every request still carried `Sec-CH-UA: "Android WebView";…` next to a
+UA claiming a normal browser — the exact contradiction Google's account flow refuses. Android
+WebView also appends `X-Requested-With: com.zui.notes` (the embedding app's package) to every
+request, which no browser does.
+
+What this build changes, mapped to `docs/google-signin-100-reasons.md`:
+
+| # | Item | Fix |
+| --- | --- | --- |
+| 1, 2, 5, 6, 8 | hints name "Android WebView"; UA/hint mismatch | `MusicBrowserIdentity` sets `WebSettingsCompat.setUserAgentMetadata` (brands `Microsoft Edge` / `Chromium` / GREASE, full version, platform, model, mobile) so UA, hints and `navigator.userAgentData` agree |
+| 3, 4, 19 | `X-Requested-With: <package>` | `setRequestedWithHeaderOriginAllowList(settings, emptySet())` on the pane and its popup, re-asserted on every page start |
+| 21, 22, 48 | a Google/IdP/captcha host leaving the pane mid-flow | new `SpotifyUrl.classifyAuthNavigation`: while a sign-in runs, every HTTP(S) hop stays in-page; the flow ends and the locked-down policy returns the moment the player loads |
+| 23 | `UpgradeHttps` re-issued redirects and dropped `Set-Cookie` | only upgrade user-gesture-initiated loads (`request.hasGesture()`), never redirect targets |
+| 26, 27, 28 | popup loses the callback | a popup that lands on a YouTube Music page hands its navigation to the pane instead of being closed |
+| 29, 30, 31 | cookie flush / popup storage | flush at every auth transition; popup keeps third-party cookies, DOM storage, database, autoplay |
+| 32 | zoom controls swallowed the first tap | `builtInZoomControls = false` |
+| 33 | a blocked host looked like "no internet" | the error overlay now shows the failing URL |
+| 34 | renderer restart during sign-in showed a crash | auto-recover without an error overlay while a flow is active |
+| 35 | 2 s auth poll flipped the pane to "signed out" mid-flow | the poll is skipped on Google's own pages |
+| 68 | half-cleared jar from an earlier attempt | a fresh sign-in starts from a clean Google/YouTube cookie set |
+| 75, 76 | narrow cookie detection / YouTube property not attached | detection covers `SIDCC`, `LSID`, `__Secure-*PSIDTS`, `LOGIN_INFO`; signing in lands back on the player so YouTube mints `LOGIN_INFO` |
+| — | silent failure | `/signin/rejected` now raises a plain-language banner with the remedy instead of a page that looks broken |
+
+Not code-fixable, by their nature: the 👤 items (WebView version, VPN/IP, account policy, Advanced
+Protection, passkey-only 2FA) and the 🔒 items (BotGuard, Google's embedded-browser policy, no cookie
+transfer from Chrome/Custom Tabs).

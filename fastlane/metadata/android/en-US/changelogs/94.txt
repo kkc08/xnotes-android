@@ -1,0 +1,5 @@
+- Google sign-in: the pane now tells Google the same thing in every place it looks — the User-Agent header, the Sec-CH-UA client hints, and the page's own navigator data. It also stops sending the app's package name in X-Requested-With, which no browser does.
+- During a sign-in, every Google hop (consent, captcha, country domains, Workspace SSO) stays inside the pane so the session cookie is not lost; the pane returns to its normal locked-down navigation as soon as you land back on the player.
+- A fresh sign-in starts from a clean Google/YouTube cookie set, and a completed popup hands its callback to the pane instead of being closed.
+- If Google still refuses, the pane now says so in plain words instead of looking broken.
+- Also: fewer cookie drops on redirects, faster recovery from a renderer restart during sign-in, and the failing URL is shown when a page cannot load.
