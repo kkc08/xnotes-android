@@ -163,3 +163,16 @@ Sign-in support in the embedded browser: desktop Chrome UA without the WebView m
 
 The Kotlin unit tests in `app/src/test/java/com/xnotes/ui/SpotifyUrlTest.kt` were rewritten
 for the new host set, cookie names, titles and viewport maths.
+
+Build: run [`52729661054`](https://github.com/kkc08/xnotes-android/actions/runs/52729661054) —
+unit tests (app + `feature-hourly`), release build and APK verification all green;
+`Notepad-2.1.2-com.zui.notes.apk` (34 139 174 B, package `com.zui.notes`, label Notepad,
+2.1.2/92, signed v2+v3 with the same public dev key, `zipalign=ok`).
+
+**Navigation lock, as inspected in the shipped source:** `SpotifyPane.kt` and
+`SpotifySession.kt` contain no `TextField`, `BasicTextField`, address bar or URL input at
+all (`grep` returns nothing). The pane's only controls are back, forward, reload, home and
+the overflow menu (home, web player root, account, background playback, desktop/mobile
+site, open in browser, copy link, sign out, stop & close). Every in-page navigation is
+routed through `SpotifyUrl.classifyNavigation`, which blocks non-HTTP(S) schemes and hands
+non-YouTube/Google main-frame URLs to the system browser instead of the pane.
