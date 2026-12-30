@@ -63,9 +63,9 @@ internal object MusicBrowserIdentity {
         }
     }
 
-    private fun brand(name: String, version: String): UserAgentMetadata.BrandVersion =
+    private fun brand(name: String, majorVersion: String): UserAgentMetadata.BrandVersion =
         UserAgentMetadata.BrandVersion.Builder()
             .setBrand(name)
-            .setVersion(version)
+            .setMajorVersion(majorVersion)
             .build()
 }
