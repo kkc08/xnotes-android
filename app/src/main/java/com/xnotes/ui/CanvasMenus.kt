@@ -218,6 +218,7 @@ fun SelectionMenu(
     var boxStyleOpen by remember { mutableStateOf(false) }
     var renamingAudio by remember { mutableStateOf<com.xnotes.core.model.AudioItem?>(null) }
 
+    val context = androidx.compose.ui.platform.LocalContext.current
     val audio = host.selectedAudio()
     val crops = host.canCropSelection()
     val textBox = host.selectedTextBox()
