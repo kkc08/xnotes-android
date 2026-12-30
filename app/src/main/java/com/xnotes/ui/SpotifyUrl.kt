@@ -175,6 +175,34 @@ internal object SpotifyUrl {
         "sp_dc",
     )
 
+    /**
+     * Parses a cookie export pasted by the user into name/value pairs.
+     *
+     * Accepts a raw `Cookie:` header (`name=value; name2=value2`), one pair per line, or a copy of
+     * `document.cookie`. Values keep their own `=` characters (base64 cookies are full of them).
+     */
+    fun parseCookieExport(raw: String?): List<Pair<String, String>> {
+        if (raw.isNullOrBlank()) return emptyList()
+        val cleaned = raw.replace("\r", "\n")
+            .removePrefix("Cookie:")
+            .removePrefix("cookie:")
+            .trim()
+        if (cleaned.isEmpty()) return emptyList()
+        val out = LinkedHashMap<String, String>()
+        for (part in cleaned.split(';', '\n')) {
+            val entry = part.trim().trim('"')
+            if (entry.isEmpty()) continue
+            val eq = entry.indexOf('=')
+            if (eq <= 0) continue
+            val name = entry.substring(0, eq).trim()
+            val value = entry.substring(eq + 1).trim()
+            if (name.isEmpty() || value.isEmpty()) continue
+            if (!name.all { it.isLetterOrDigit() || it == '-' || it == '_' || it == '.' }) continue
+            out[name] = value
+        }
+        return out.entries.map { it.key to it.value }
+    }
+
     /** Extracts distinct non-empty cookie names from a `CookieManager.getCookie` header string. */
     fun extractCookieNames(cookieHeader: String?): List<String> {
         if (cookieHeader.isNullOrBlank()) return emptyList()

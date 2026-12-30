@@ -220,6 +220,28 @@ class SpotifyUrlTest {
     }
 
     @Test
+    fun cookieExportParsingAcceptsHeaderLinesAndRejectsNoise() {
+        val pairs = SpotifyUrl.parseCookieExport(
+            "Cookie: SID=abc==; HSID=def; __Secure-3PSID=ghi\nLOGIN_INFO=jkl",
+        )
+        assertEquals(
+            listOf(
+                "SID" to "abc==",
+                "HSID" to "def",
+                "__Secure-3PSID" to "ghi",
+                "LOGIN_INFO" to "jkl",
+            ),
+            pairs,
+        )
+        assertEquals(emptyList<Pair<String, String>>(), SpotifyUrl.parseCookieExport(null))
+        assertEquals(emptyList<Pair<String, String>>(), SpotifyUrl.parseCookieExport("   "))
+        assertEquals(
+            emptyList<Pair<String, String>>(),
+            SpotifyUrl.parseCookieExport("no-equals; =empty; bad name=1"),
+        )
+    }
+
+    @Test
     fun webPlayerUrlMatchesOnlyTheMusicSite() {
         assertTrue(SpotifyUrl.isWebPlayerUrl("https://music.youtube.com/"))
         assertTrue(SpotifyUrl.isWebPlayerUrl("https://music.youtube.com/watch?v=abc"))

@@ -56,6 +56,15 @@ private const val MEDIA_SESSION_TAG = "NitepadMusic"
 /** How long one sign-in attempt may keep every navigation in-page before normal rules resume. */
 private const val AUTH_FLOW_TIMEOUT_MS = 10 * 60 * 1000L
 
+/** Hosts an imported browser cookie is planted on, so the whole YouTube/Google trio sees it. */
+private val COOKIE_IMPORT_ORIGINS = listOf(
+    "https://music.youtube.com",
+    "https://www.youtube.com",
+    "https://youtube.com",
+    "https://accounts.google.com",
+    "https://google.com",
+)
+
 /** The page Google serves when it refuses an embedded browser. */
 private const val SIGNIN_REJECTED_PATH = "/signin/rejected"
 private const val MEDIA_SESSION_ACTIVITY_REQ = 44
@@ -147,6 +156,9 @@ class SpotifySession(context: Context) {
         private set
     /** True when Google answered the sign-in with its "browser or app may not be secure" page. */
     var authBlocked by mutableStateOf(false)
+        private set
+    /** True after the user was handed to the system browser to sign in, until they import or dismiss. */
+    var pendingExternalLogin by mutableStateOf(false)
         private set
     var started by mutableStateOf(false)
         private set
@@ -376,6 +388,55 @@ class SpotifySession(context: Context) {
     fun openWebPlayerRoot() {
         closePopup()
         load(SpotifyUrl.WEB_PLAYER_ROOT_URL)
+    }
+
+    /** Marks the start of an out-of-app sign-in; the pane itself launches the browser. */
+    fun startExternalLogin() {
+        pendingExternalLogin = true
+        authBlocked = false
+        errorText = null
+        endAuthFlow()
+    }
+
+    fun dismissExternalLogin() {
+        pendingExternalLogin = false
+    }
+
+    /**
+     * Plants a session exported from another browser into this WebView's cookie jar.
+     *
+     * Android keeps each app's cookies private, so a login completed in Chrome can never reach this
+     * app by itself; the only bridge is to copy the cookie values over. Everything stays on the
+     * device — the values are written straight into `CookieManager` and never logged or stored
+     * anywhere else.
+     *
+     * @return number of cookies planted (0 when the paste contained no usable pairs).
+     */
+    fun importSessionCookies(raw: String?): Int {
+        val pairs = SpotifyUrl.parseCookieExport(raw)
+        if (pairs.isEmpty()) return 0
+        val cm = CookieManager.getInstance()
+        cm.setAcceptCookie(true)
+        for ((name, value) in pairs) {
+            for (origin in COOKIE_IMPORT_ORIGINS) {
+                val host = runCatching { java.net.URI(origin).host }.getOrNull().orEmpty()
+                if (host.isEmpty()) continue
+                // `__Host-` cookies may not carry a Domain attribute; everything else is planted for
+                // the exact host and for the parent domain so subdomains (music./www.) both see it.
+                val attrs = "Path=/; Secure; SameSite=None"
+                if (!name.startsWith("__Host-")) {
+                    runCatching { cm.setCookie(origin, "$name=$value; Domain=.$host; $attrs") }
+                }
+                runCatching { cm.setCookie(origin, "$name=$value; $attrs") }
+            }
+        }
+        runCatching { cm.flush() }
+        pendingExternalLogin = false
+        loginPrepDone = false
+        signedIn = false
+        refreshAuthState(force = true)
+        load(SPOTIFY_HOME_URL)
+        return pairs.size
     }
 
     fun openLogin() {

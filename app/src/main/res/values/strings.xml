@@ -1636,6 +1636,16 @@
     <string name="spotify_action_play_pause">Play / Pause</string>
     <string name="spotify_action_previous">Previous</string>
     <string name="spotify_auth_tip">Sign in once with Google. If Google refuses, update Android System WebView from the Play Store and try again.</string>
+    <string name="spotify_login_here">Sign in inside the app</string>
+    <string name="spotify_import_session">Import browser session…</string>
+    <string name="spotify_browser_login_title">Signed in on your browser?</string>
+    <string name="spotify_browser_login_body">Android keeps your browser\'s cookies separate from this app, so a login done in Chrome cannot carry over by itself. Sign in at music.youtube.com on a desktop browser, then import those cookies here — or try the in-app sign-in again.</string>
+    <string name="spotify_import_hint">Desktop Chrome: sign in at music.youtube.com → DevTools → Application → Cookies → https://music.youtube.com → copy every row as one list (name=value; name2=value2 …). A cookie-export extension works too.</string>
+    <string name="spotify_import_field">Cookie header</string>
+    <string name="spotify_import_apply">Import</string>
+    <string name="spotify_import_cancel">Cancel</string>
+    <string name="spotify_import_done">Imported %1$d cookies. Reloading the player…</string>
+    <string name="spotify_import_empty">Nothing to import — paste name=value pairs first.</string>
     <string name="spotify_auth_blocked">Google refused the sign-in inside the app. Update Android System WebView from the Play Store, then retry — or open the page in your browser from the ⋮ menu.</string>
     <string name="spotify_bg_off">Background playback: Off</string>
     <string name="spotify_bg_on">Background playback: On</string>

@@ -1,0 +1,4 @@
+- Sign in with browser: the Sign in button now opens Google's sign-in in your real browser, where it always works.
+- Coming back, the pane explains the one thing Android cannot do — share the browser's cookies with the app — and offers the bridge that does work: import the YouTube Music cookies exported from a desktop browser, one paste, and the app is signed in.
+- In-app sign-in is still there: ⋮ → Sign in inside the app.
+- The import dialog keeps everything on the device: the values go straight into this app's own cookie jar and are never logged or uploaded.

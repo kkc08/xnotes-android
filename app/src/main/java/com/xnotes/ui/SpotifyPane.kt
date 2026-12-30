@@ -37,6 +37,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -185,6 +186,17 @@ internal fun SpotifyPane(
         }
     }
 
+    var importOpen by remember { mutableStateOf(false) }
+    var importText by remember { mutableStateOf("") }
+    var importStatus by remember { mutableStateOf<String?>(null) }
+
+    fun signInWithBrowser() {
+        // Google refuses embedded browsers, but it signs in happily in the real one — hand the flow
+        // over and offer the cookie import when the user comes back.
+        session.startExternalLogin()
+        openExternal(SpotifyUrl.LOGIN_URL)
+    }
+
     SideEffect {
         if (mounted) {
             session.onOpenExternal = ::openExternal
@@ -314,7 +326,7 @@ internal fun SpotifyPane(
                                 .clip(CircleShape)
                                 .background(accent.copy(alpha = 0.14f))
                                 .border(1.dp, accent.copy(alpha = 0.34f), CircleShape)
-                                .clickable(role = Role.Button, onClick = session::openLogin)
+                                .clickable(role = Role.Button, onClick = { signInWithBrowser() })
                                 .padding(horizontal = 11.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -368,7 +380,7 @@ internal fun SpotifyPane(
                                 .clip(CircleShape)
                                 .background(accent.copy(alpha = 0.14f))
                                 .border(1.dp, accent.copy(alpha = 0.34f), CircleShape)
-                                .clickable(role = Role.Button, onClick = session::openLogin)
+                                .clickable(role = Role.Button, onClick = { signInWithBrowser() })
                                 .padding(horizontal = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -409,9 +421,12 @@ internal fun SpotifyPane(
                             MenuItem(stringResource(R.string.spotify_account), XnotesIcons.lock) {
                                 menuOpen = false; session.openAccount()
                             }
-                        } else if (!showLoginPill) {
-                            MenuItem(stringResource(R.string.spotify_login), XnotesIcons.lock) {
+                        } else {
+                            MenuItem(stringResource(R.string.spotify_login_here), XnotesIcons.lock) {
                                 menuOpen = false; session.openLogin()
+                            }
+                            MenuItem(stringResource(R.string.spotify_import_session), XnotesIcons.copy) {
+                                menuOpen = false; importOpen = true
                             }
                         }
                         MenuDivider()
@@ -488,6 +503,49 @@ internal fun SpotifyPane(
             }
         }
 
+        if (mounted && !session.signedIn && session.pendingExternalLogin) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .background(accent.copy(alpha = 0.10f))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    stringResource(R.string.spotify_browser_login_title),
+                    color = accent,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    stringResource(R.string.spotify_browser_login_body),
+                    color = palette.textDim.toComposeColor(),
+                    fontSize = 11.5.sp,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Text(
+                        stringResource(R.string.spotify_import_session),
+                        color = accent,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.clickable(role = Role.Button) { importOpen = true },
+                    )
+                    Text(
+                        stringResource(R.string.spotify_login_here),
+                        color = palette.textDim.toComposeColor(),
+                        fontSize = 12.sp,
+                        modifier = Modifier.clickable(role = Role.Button) { session.openLogin() },
+                    )
+                    Text(
+                        stringResource(R.string.spotify_import_cancel),
+                        color = palette.textDim.toComposeColor(),
+                        fontSize = 12.sp,
+                        modifier = Modifier.clickable(role = Role.Button) { session.dismissExternalLogin() },
+                    )
+                }
+            }
+        }
+
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().clipToBounds().background(surfaceColor)) {
             if (mounted && (session.webViewAlive || session.errorText == null)) {
                 key(session.viewGeneration) {
@@ -519,6 +577,26 @@ internal fun SpotifyPane(
                     title = session.popupTitle,
                     url = session.popupUrl,
                     onClose = session::closePopup,
+                )
+            }
+            if (importOpen) {
+                SpotifyImportOverlay(
+                    text = importText,
+                    onTextChange = { importText = it },
+                    status = importStatus,
+                    accent = accent,
+                    onCancel = { importOpen = false; importStatus = null },
+                    onImport = {
+                        val planted = session.importSessionCookies(importText)
+                        if (planted <= 0) {
+                            importStatus = context.getString(R.string.spotify_import_empty)
+                        } else {
+                            importStatus = null
+                            importText = ""
+                            importOpen = false
+                            onMessage(context.getString(R.string.spotify_import_done, planted))
+                        }
+                    },
                 )
             }
         }
@@ -709,6 +787,80 @@ private fun SpotifyErrorOverlay(
                     stringResource(R.string.examside_open_browser),
                     color = palette.text.toComposeColor(),
                     fontSize = 14.sp,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpotifyImportOverlay(
+    text: String,
+    onTextChange: (String) -> Unit,
+    status: String?,
+    accent: Color,
+    onCancel: () -> Unit,
+    onImport: () -> Unit,
+) {
+    val palette = LocalPalette.current
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color(0xCC000000))
+            .padding(16.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(MaterialTheme.shapes.large)
+                .background(MaterialTheme.colorScheme.surface)
+                .padding(16.dp)
+                .imePadding(),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                stringResource(R.string.spotify_import_session),
+                color = MaterialTheme.colorScheme.onSurface,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                stringResource(R.string.spotify_import_hint),
+                color = palette.textDim.toComposeColor(),
+                fontSize = 11.5.sp,
+            )
+            OutlinedTextField(
+                value = text,
+                onValueChange = onTextChange,
+                modifier = Modifier.fillMaxWidth().height(112.dp),
+                maxLines = 6,
+                textStyle = androidx.compose.ui.text.TextStyle(fontSize = 12.sp),
+                label = { Text(stringResource(R.string.spotify_import_field), fontSize = 12.sp) },
+            )
+            if (status != null) {
+                Text(status, color = accent, fontSize = 11.5.sp)
+            }
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                Text(
+                    stringResource(R.string.spotify_import_cancel),
+                    color = palette.textDim.toComposeColor(),
+                    fontSize = 13.sp,
+                    modifier = Modifier
+                        .clickable(role = Role.Button, onClick = onCancel)
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                )
+                Text(
+                    stringResource(R.string.spotify_import_apply),
+                    color = accent,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .clickable(role = Role.Button, onClick = onImport)
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
                 )
             }
         }
