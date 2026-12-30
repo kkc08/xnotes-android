@@ -58,9 +58,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private const val REPO_URL = "https://github.com/HrM322/Nitepad"
-private const val ISSUES_URL = "https://github.com/HrM322/Nitepad/issues/new"
-private const val LICENSE_URL = "https://github.com/HrM322/Nitepad/blob/main/LICENSE"
+private const val REPO_URL = "https://github.com/kkc08/xnotes-android"
+private const val ISSUES_URL = "https://github.com/kkc08/xnotes-android/issues/new"
+private const val LICENSE_URL = "https://github.com/kkc08/xnotes-android/blob/master/LICENSE"
 private const val UPSTREAM_URL = "https://github.com/shardulvs/xnotes-android"
 private const val EXAMSIDE_URL = "https://questions.examside.com/"
 private const val SPOTIFY_URL = "https://open.spotify.com/"
