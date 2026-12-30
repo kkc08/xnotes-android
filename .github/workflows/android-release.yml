@@ -29,6 +29,7 @@ permissions:
 env:
   APP_ID: com.zui.notes
   APP_LABEL: Notepad
+  CERT_SHA256: "4297ebd20ea95d3a82cb4dd0231a3d4dc8ba74de380f503c260c465a551e2d4c"
   VERSION_NAME: "2.1.0"
   VERSION_CODE: "90"
   GRADLE_OPTS_CI: "-Xmx3584m -XX:MaxMetaspaceSize=1024m -Dfile.encoding=UTF-8"
@@ -115,13 +116,16 @@ jobs:
           ( cd dist && sha256sum "$NAME" > SHA256SUMS.txt )
           SHA=$(cut -d' ' -f1 dist/SHA256SUMS.txt)
           echo "APK: dist/$NAME ($(wc -c < "dist/$NAME") bytes) sha256=$SHA"
+          # verify-apk.sh --expected-sha256 is the SIGNING CERTIFICATE fingerprint, not the file hash.
+          # Asserting it pins the build to the public dev key, so APKs update in place across releases.
           tools/verify-apk.sh "dist/$NAME" \
             --package "$APP_ID" \
             --label "$APP_LABEL" \
             --version-code "$VERSION_CODE" \
             --abis "arm64-v8a,armeabi-v7a" \
             --signed \
-            --expected-sha256 "$SHA"
+            --expected-sha256 "$CERT_SHA256"
+          ( cd dist && sha256sum -c SHA256SUMS.txt )
           {
             echo "### Notepad ${VERSION_NAME} (\`${APP_ID}\`)"
             echo ""
