@@ -30,8 +30,8 @@ env:
   APP_ID: com.zui.notes
   APP_LABEL: Notepad
   CERT_SHA256: "4297ebd20ea95d3a82cb4dd0231a3d4dc8ba74de380f503c260c465a551e2d4c"
-  VERSION_NAME: "2.1.5"
-  VERSION_CODE: "95"
+  VERSION_NAME: "2.1.6"
+  VERSION_CODE: "96"
   GRADLE_OPTS_CI: "-Xmx3584m -XX:MaxMetaspaceSize=1024m -Dfile.encoding=UTF-8"
   KOTLIN_DAEMON_OPTS_CI: "-Xmx4096m -Dfile.encoding=UTF-8"
 
@@ -164,7 +164,7 @@ jobs:
           - **Package:** \`com.zui.notes\` · launcher label **Notepad** · versionName **${VERSION_NAME}** / versionCode **${VERSION_CODE}**
           - **Installs over:** the earlier \`com.zui.notes\` builds from this repo (same public dev key, no uninstall needed)
           - **ABIs:** \`arm64-v8a\` + \`armeabi-v7a\` in one universal APK
-          - **Feature set:** Zenith planner, Hourly Calendar (default landing view), PW browser tab with its download hooks, GitHub PDF importer, Pull from Web, background downloads + import manager, in-app video player, ExamSIDE, mock tests, Spotify companion pane, AI assistant with web search, image paste, process timeline and image generation
+          - **Feature set:** Zenith planner, Hourly Calendar (default landing view), PW browser tab with its download hooks, GitHub PDF importer, Pull from Web, background downloads + import manager, in-app video player, ExamSIDE, mock tests, Study Tube (native YouTube search + player), AI assistant with web search, image paste, process timeline and image generation
           - **Removed:** the Study Tube tab (not shipped by request)
 
           **Signing:** APK Signature Scheme v2 + v3 with the repository's public dev keystore (\`app/signing/dev-public.p12\`). Only install APKs from this repository's releases and check them against \`SHA256SUMS.txt\`."

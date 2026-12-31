@@ -1302,14 +1302,11 @@
     <string name="toolbar_size_regular">Regular</string>
     <string name="toolbar_size_comfortable">Comfortable</string>
 
-    <!-- Imported from Nitepad: Android Notes, Quick Note, Quick Search, ExamSIDE, Mock Tests, YouTube Music -->
+    <!-- Imported from Nitepad: Android Notes, Quick Note, Quick Search, ExamSIDE, Mock Tests -->
     <string name="about_github">GitHub</string>
-    <string name="app_tagline_nospotify">Handwriting notes, PDFs, and ExamSIDE for Android</string>
     <string name="based_on_xnotes">Based on xnotes</string>
     <string name="based_on_xnotes_by">Based on xnotes by Shardul Vikram Singh</string>
     <string name="credits_heading">Credits</string>
-    <string name="edition_nospotify">No music player</string>
-    <string name="edition_spotify">With YouTube Music</string>
     <string name="err_append_text_note">Couldn\'t append to that note (it may be read-only or an infinite canvas).</string>
     <string name="err_import_image">Couldn’t read that image (or it is larger than 32 MB).</string>
     <string name="err_import_text">Couldn\'t read that text file (or it is larger than 8 MB).</string>
@@ -1628,43 +1625,6 @@
     <string name="shortcut_text_note_long">New typed note</string>
     <string name="shortcut_text_note_short">Text note</string>
     <string name="sidebar_study">Study</string>
-    <string name="spotify">YouTube Music</string>
-    <string name="spotify_account">Google account</string>
-    <string name="spotify_action_next">Next</string>
-    <string name="spotify_action_pause">Pause</string>
-    <string name="spotify_action_play">Play</string>
-    <string name="spotify_action_play_pause">Play / Pause</string>
-    <string name="spotify_action_previous">Previous</string>
-    <string name="spotify_auth_tip">Sign in once with Google. If Google refuses, update Android System WebView from the Play Store and try again.</string>
-    <string name="spotify_login_here">Sign in inside the app</string>
-    <string name="spotify_import_session">Import browser session…</string>
-    <string name="spotify_browser_login_title">Signed in on your browser?</string>
-    <string name="spotify_browser_login_body">Android keeps your browser\'s cookies separate from this app, so a login done in Chrome cannot carry over by itself. Sign in at music.youtube.com on a desktop browser, then import those cookies here — or try the in-app sign-in again.</string>
-    <string name="spotify_import_hint">Desktop Chrome: sign in at music.youtube.com → DevTools → Application → Cookies → https://music.youtube.com → copy every row as one list (name=value; name2=value2 …). A cookie-export extension works too.</string>
-    <string name="spotify_import_field">Cookie header</string>
-    <string name="spotify_import_apply">Import</string>
-    <string name="spotify_import_cancel">Cancel</string>
-    <string name="spotify_import_done">Imported %1$d cookies. Reloading the player…</string>
-    <string name="spotify_import_empty">Nothing to import — paste name=value pairs first.</string>
-    <string name="spotify_auth_blocked">Google refused the sign-in inside the app. Update Android System WebView from the Play Store, then retry — or open the page in your browser from the ⋮ menu.</string>
-    <string name="spotify_bg_off">Background playback: Off</string>
-    <string name="spotify_bg_on">Background playback: On</string>
-    <string name="spotify_credit_line">Music player: YouTube Music</string>
-    <string name="spotify_error_body">YouTube Music needs an active internet connection. Check your connection and try again.</string>
-    <string name="spotify_error_title">Couldn\'t load YouTube Music</string>
-    <string name="spotify_hide">Hide YouTube Music (keeps playing)</string>
-    <string name="spotify_home">Home</string>
-    <string name="spotify_listen">Note</string>
-    <string name="spotify_listen_with_note">Listen beside a note</string>
-    <string name="spotify_login">Sign in with Google</string>
-    <string name="spotify_notification_channel">YouTube Music playback</string>
-    <string name="spotify_notification_paused">Paused · tap to open</string>
-    <string name="spotify_notification_subtitle">Playing in background · tap to open</string>
-    <string name="spotify_open_hint">Open YouTube Music</string>
-    <string name="spotify_running_hint">Active in background</string>
-    <string name="spotify_sign_out">Sign out</string>
-    <string name="spotify_stop_close">Stop &amp; close</string>
-    <string name="spotify_web_home">YouTube Music home</string>
     <string name="webview_crashed">The web renderer closed due to low memory. Tap Retry to reload.</string>
     <string name="webview_unavailable">Android System WebView is unavailable on this device. Open in your browser instead.</string>
     <string name="welcome_title">Welcome to Nitepad</string>

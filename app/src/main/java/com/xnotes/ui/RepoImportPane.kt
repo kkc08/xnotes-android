@@ -85,7 +85,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-internal enum class RepoImportTab { GITHUB, WEB, PW, VIDEO_PLAYER, DOWNLOADS }
+internal enum class RepoImportTab { GITHUB, WEB, STUDY_TUBE, PW, VIDEO_PLAYER, DOWNLOADS }
 
 private const val ANNAS_ARCHIVE_URL = "https://annas-archive.is/"
 
@@ -144,7 +144,7 @@ internal fun RepoImportPane(
                 )
             }
 
-            // Hidden app tools: GitHub PDF import, Anna's Archive, PW, and in-app downloads.
+            // Hidden app tools: Study Tube, GitHub PDF import, Anna's Archive, PW, and in-app downloads.
             Row(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -158,6 +158,9 @@ internal fun RepoImportPane(
                 }
                 TabChip("GitHub", activeTab == RepoImportTab.GITHUB, accentColor, onAccentColor, textColor, palette.surface.toComposeColor()) {
                     activeTab = RepoImportTab.GITHUB
+                }
+                TabChip("Study Tube", activeTab == RepoImportTab.STUDY_TUBE, accentColor, onAccentColor, textColor, palette.surface.toComposeColor()) {
+                    activeTab = RepoImportTab.STUDY_TUBE
                 }
                 TabChip("Pull from Web", activeTab == RepoImportTab.WEB, accentColor, onAccentColor, textColor, palette.surface.toComposeColor()) {
                     activeTab = RepoImportTab.WEB
@@ -196,6 +199,7 @@ internal fun RepoImportPane(
                     onDownloadStarted = { /* stays in web view; top-right pill shows live progress */ },
                 )
                 RepoImportTab.PW -> Unit
+                RepoImportTab.STUDY_TUBE -> StudyTubeTab()
                 RepoImportTab.VIDEO_PLAYER -> NewPipeVideoPlayerTab(editor)
                 RepoImportTab.DOWNLOADS -> DownloadsTab(
                     editor = editor,

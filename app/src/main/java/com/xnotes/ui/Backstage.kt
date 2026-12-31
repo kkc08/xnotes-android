@@ -167,7 +167,7 @@ import kotlin.math.roundToInt
 val LocalZenithRevisionRequest = compositionLocalOf { 0 }
 
 /** Which pane the backstage shows on the right. */
-enum class BackstageView { HOME, ZENITH, HOURLY_CALENDAR, EXAMSIDE, MOCK_TESTS, SPOTIFY, PREFERENCES, ABOUT, TRASH, REPO_IMPORT }
+enum class BackstageView { HOME, ZENITH, HOURLY_CALENDAR, EXAMSIDE, MOCK_TESTS, PREFERENCES, ABOUT, TRASH, REPO_IMPORT }
 
 /** Fires [onTripleTap] when invoked 3 times consecutively within 1.2 seconds. */
 @Composable
@@ -242,8 +242,6 @@ fun Backstage(
     onBrowserFullscreenChanged: (Boolean) -> Unit = {},
     /** Shared ExamSIDE session, so the study browser keeps its page across visits. */
     examSide: ExamSideSession? = null,
-    /** Shared Spotify session, so playback survives leaving the pane. */
-    spotify: SpotifySession? = null,
     /** Shared mock-test session: the exam keeps running while another Backstage view is shown. */
     mockExam: com.xnotes.ui.mock.MockExamSession? = null,
 ) {
@@ -278,7 +276,7 @@ fun Backstage(
     BackstageContent(
         editor, compact, view, onSelectView, calls, onExitApp, onImportCodeTheme, onImportFont, onBackup,
         browserFullscreen, updateBrowserFullscreen,
-        examSide, spotify, mockExam,
+        examSide, mockExam,
     )
 }
 
@@ -318,7 +316,6 @@ private fun BackstageContent(
     browserFullscreen: Boolean,
     onBrowserFullscreenChanged: (Boolean) -> Unit,
     examSide: ExamSideSession? = null,
-    spotify: SpotifySession? = null,
     mockExam: com.xnotes.ui.mock.MockExamSession? = null,
 ) {
     val palette = LocalPalette.current
@@ -375,11 +372,9 @@ private fun BackstageContent(
     LaunchedEffect(editor.browseRoot) { editor.browseRoot?.let { r -> withContext(Dispatchers.IO) { editor.purgeExpiredTrash(r, prefs.trashDays) } } }
     // Kept while its inputs hold, so folding the sidebar never recomposes the rail or the sidebar.
     val showRecent = prefs.sidebarRecent && editor.browseRoot != null
-    val showSpotify = spotify != null
-    val nav = remember(view, shownColors, activeColor, pins, activePin, trashCount, showRecent, recentActive, showSpotify) {
+    val nav = remember(view, shownColors, activeColor, pins, activePin, trashCount, showRecent, recentActive) {
         SidebarNav(
             view = view,
-            showSpotify = showSpotify,
             homeSelected = view == BackstageView.HOME && activePin < 0 && activeColor == null && !recentActive,
             recent = if (!showRecent) null else recentActive,
             onRecent = { selectView(BackstageView.HOME); explorerNav = ExplorerNav(null, recent = true) },
@@ -448,7 +443,6 @@ private fun BackstageContent(
             browserFullscreen = fullscreenBrowser,
             onBrowserFullscreenChanged = onBrowserFullscreenChanged,
             examSide = examSide,
-            spotify = spotify,
             mockExam = mockExam,
         )
 
@@ -512,8 +506,6 @@ private class ExplorerLink(
 /** What the sidebar and its rail show and do, shared so the two never drift apart. */
 private class SidebarNav(
     val view: BackstageView,
-    /** Whether the Spotify entry appears; it is hidden when the session could not be created. */
-    val showSpotify: Boolean,
     val homeSelected: Boolean,
     /** Whether Recent is showing; null leaves Recent out of the sidebar. */
     val recent: Boolean?,
@@ -571,9 +563,6 @@ private fun BackstageSidebar(modifier: Modifier, nav: SidebarNav, onCollapse: ()
             SidebarLabel(stringResource(R.string.sidebar_study))
             Command(XnotesIcons.graduationCap, stringResource(R.string.examside), selected = nav.view == BackstageView.EXAMSIDE) { nav.onSelectView(BackstageView.EXAMSIDE) }
             Command(XnotesIcons.clipboardCheck, stringResource(R.string.mock_tests), selected = nav.view == BackstageView.MOCK_TESTS) { nav.onSelectView(BackstageView.MOCK_TESTS) }
-            if (nav.showSpotify) {
-                Command(XnotesIcons.youtubeMusic, stringResource(R.string.spotify), selected = nav.view == BackstageView.SPOTIFY) { nav.onSelectView(BackstageView.SPOTIFY) }
-            }
             nav.recent?.let { on -> Command(XnotesIcons.clock, stringResource(R.string.recent), selected = on) { nav.onRecent() } }
             if (nav.colors.isNotEmpty()) {
                 SidebarLabel(stringResource(R.string.toolbar_colours))
@@ -625,9 +614,6 @@ private fun BackstageRail(modifier: Modifier, nav: SidebarNav, onExpand: () -> U
             RailItem(XnotesIcons.tableEdit, stringResource(R.string.hourly_calendar), selected = nav.view == BackstageView.HOURLY_CALENDAR) { nav.onSelectView(BackstageView.HOURLY_CALENDAR) }
             RailItem(XnotesIcons.graduationCap, stringResource(R.string.examside), selected = nav.view == BackstageView.EXAMSIDE) { nav.onSelectView(BackstageView.EXAMSIDE) }
             RailItem(XnotesIcons.clipboardCheck, stringResource(R.string.mock_tests), selected = nav.view == BackstageView.MOCK_TESTS) { nav.onSelectView(BackstageView.MOCK_TESTS) }
-            if (nav.showSpotify) {
-                RailItem(XnotesIcons.youtubeMusic, stringResource(R.string.spotify), selected = nav.view == BackstageView.SPOTIFY) { nav.onSelectView(BackstageView.SPOTIFY) }
-            }
             nav.recent?.let { on -> RailItem(XnotesIcons.clock, stringResource(R.string.recent), selected = on) { nav.onRecent() } }
             if (nav.pins.isNotEmpty()) Spacer(Modifier.height(8.dp))
             nav.pins.forEachIndexed { i, pin ->
@@ -669,7 +655,6 @@ private fun BackstageMain(
     browserFullscreen: Boolean,
     onBrowserFullscreenChanged: (Boolean) -> Unit,
     examSide: ExamSideSession? = null,
-    spotify: SpotifySession? = null,
     mockExam: com.xnotes.ui.mock.MockExamSession? = null,
 ) {
     val palette = LocalPalette.current
@@ -719,18 +704,6 @@ private fun BackstageMain(
                         compactPane = false,
                         sidebarOpen = sidebarOpen,
                         onShowSidebar = onShowSidebar,
-                        onMessage = { editor.say(it) },
-                        mounted = true,
-                        handleBack = !(compact && sidebarOpen),
-                    )
-                }
-                BackstageView.SPOTIFY -> if (spotify != null) {
-                    SpotifyPane(
-                        session = spotify,
-                        compactPane = false,
-                        sidebarOpen = sidebarOpen,
-                        onShowSidebar = onShowSidebar,
-                        onStopAndClose = { spotify.stopAndReset(); onBackToHome() },
                         onMessage = { editor.say(it) },
                         mounted = true,
                         handleBack = !(compact && sidebarOpen),

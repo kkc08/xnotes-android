@@ -1,0 +1,5 @@
+- Music tab is gone: the separate Spotify / YouTube Music pane, its service, icon and settings no longer exist anywhere in the app.
+- Study Tube is back, rebuilt from the current xnotes-modified source: in-app YouTube search, native stream extraction, no WebView, no ads.
+- Music videos now play on Study Tube. A "Music: On" switch in the gate bar lets the Study Gate approve songs, lofi mixes and instrumentals while still blocking unrelated distractions; tap it for study-only mode.
+- Music suggestions (Lofi study mix, Instrumental, Hindi songs) appear on the empty screen, and searches accept both lectures and songs.
+- Search hardening: duplicate results are filtered out and condensed result rows are parsed, so music searches no longer come back empty or crash the list.

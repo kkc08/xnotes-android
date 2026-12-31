@@ -461,40 +461,4 @@ object XnotesIcons {
         "M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2H6a2 2 0 0 1 -2 -2V6a2 2 0 0 1 2 -2h2",
         "M9 14l2 2 4 -4",
     )
-    // Spotify study player & desktop/mobile mode icons.
-    // Spotify mark (24x24 viewBox scaled slightly to match the 20dp optical box of the line icons).
-    /** YouTube Music mark: a ring around a play triangle, for the study music player. */
-    val youtubeMusic = icon(
-        circle(12.0, 12.0, 9.5),
-        "M 10 8.5 L 16 12 L 10 15.5 Z",
-    )
-
-    val spotify: ImageVector = run {
-        val nodes = PathParser().parsePathString(
-            "M12,0 C5.4,0 0,5.4 0,12 s5.4,12 12,12 12,-5.4 12,-12 S18.66,0 12,0 z " +
-                "m5.521,17.34 c-0.24,0.359 -0.66,0.48 -1.021,0.24 -2.82,-1.74 -6.36,-2.101 -10.561,-1.141 " +
-                "-0.418,0.122 -0.779,-0.179 -0.899,-0.539 -0.12,-0.421 0.18,-0.78 0.54,-0.9 " +
-                "4.56,-1.021 8.52,-0.6 11.64,1.32 0.42,0.18 0.479,0.659 0.301,1.02 z " +
-                "m1.44,-3.3 c-0.301,0.42 -0.841,0.6 -1.262,0.3 -3.239,-1.98 -8.159,-2.58 -11.939,-1.38 " +
-                "-0.479,0.12 -1.02,-0.12 -1.14,-0.6 -0.12,-0.48 0.12,-1.021 0.6,-1.141 " +
-                "C9.6,9.9 15,10.561 18.72,12.84 c0.361,0.181 0.54,0.78 0.241,1.2 z " +
-                "m0.12,-3.36 C15.24,8.4 8.82,8.16 5.16,9.301 c-0.6,0.179 -1.2,-0.181 -1.38,-0.721 " +
-                "-0.18,-0.601 0.18,-1.2 0.72,-1.381 4.26,-1.26 11.28,-1.02 15.72,1.621 " +
-                "0.539,0.3 0.719,1.02 0.419,1.56 -0.299,0.421 -1.02,0.599 -1.559,0.3 z",
-        ).toNodes()
-        ImageVector.Builder(
-            name = "spotify",
-            defaultWidth = 24.dp,
-            defaultHeight = 24.dp,
-            viewportWidth = 24f,
-            viewportHeight = 24f,
-        ).group(
-            pivotX = 12f,
-            pivotY = 12f,
-            scaleX = 0.84f,
-            scaleY = 0.84f,
-        ) {
-            addPath(pathData = nodes, fill = SolidColor(Color.White))
-        }.build()
-    }
 }

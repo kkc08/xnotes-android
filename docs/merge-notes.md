@@ -283,3 +283,47 @@ DevTools or a cookie-export extension.
 Build: run [`52743885829`](https://github.com/kkc08/xnotes-android/actions/runs/52743885829) —
 tests, release build and verification green; `Notepad-2.1.5-com.zui.notes.apk` (34 146 730 B,
 2.1.5/95, signed v2+v3 with the same public dev key, `zipalign=ok`).
+
+## v2.1.6 — music tab removed, Study Tube restored with music videos
+
+Two changes, both of them "restore the honest shape of the app".
+
+**1. The music tab is gone.** Every piece of the Spotify / YouTube Music pane was deleted rather
+than hidden: `SpotifyPane`, `SpotifySession`, `SpotifyUrl`, `MusicBrowserIdentity`,
+`SpotifyPlaybackService`, the two notification icons, the `BackstageView.SPOTIFY` destination and
+both nav entries, the activity-scoped session in `EditorActivity`, the manifest service and the
+`FOREGROUND_SERVICE_MEDIA_PLAYBACK` comment that existed only for it, the `SpotifyMediaBridge`
+proguard keep, the `XnotesIcons.spotify` / `youtubeMusic` glyphs, the 40 `spotify_*` strings and
+`SpotifyUrlTest`. `grep -ri spotify app/src` now only finds unrelated URLs in `LinkFinderTest`.
+
+**2. Study Tube is back, ported from the current `inviswizard/xnotes-modified` (`7105272`).**
+`ui/StudyTubePane.kt` (1 029 lines) is that file verbatim except for the music work below; the tab
+is wired into **our** `RepoImportPane` (not a wholesale overwrite), so the tab row is now
+`GitHub · Pull from Web · Study Tube · PW · Downloads` and the existing PW/VIDEO_PLAYER tabs are
+untouched. Two names had to be renamed because they collide at package scope with
+`NewPipeVideoPlayerPane.kt`: `PLAYBACK_SPEEDS` → `STUDY_PLAYBACK_SPEEDS`, `formatDuration` →
+`studyFormatDuration`.
+
+**3. Music videos on Study Tube.** The blocker was never the player — it was the Study Gate prompt
+("is this educational? … reply YES or NO"), which correctly says NO to a song. Changes:
+
+| Piece | Behaviour |
+| --- | --- |
+| `musicAllowed` (`rememberSaveable`, default **on**) | Gate prompt becomes "…educational material **OR a music video / song / instrumental**?" |
+| `Music: On` chip in the gate bar | Tap to switch to study-only; the prompt reverts to the strict version and the label dims to `Music: Off` |
+| Empty-state chips | Adds `Lofi study mix`, `Instrumental`, `Hindi songs` while music is on |
+| Placeholder | "Search lectures or music (Physics, JEE, lofi, songs…)" while music is on |
+
+The gate is *not* disabled: with a key configured every tap is still classified, and off-task content
+is still blocked with `Blocked distraction · …`. Without an API key the reference implementation
+auto-approves, which is also how Study Tube behaves here (unchanged from XM).
+
+**4. Search hardening (music searches are wider than lecture searches).** Results are de-duplicated
+by `videoId` before entering the `LazyColumn` (a duplicate key would crash the list), and condensed
+`compactVideoRenderer` rows — the shape YouTube returns for many music shelves — are parsed with
+their `simpleText` fields instead of being dropped.
+
+Stream extraction is unchanged from XM: `ANDROID_VR 1.60.19` → `IOS 20.03.02` → `ANDROID 20.03.35`,
+highest progressive MP4, else `hlsManifestUrl` (Android `MediaPlayer` plays HLS, so the fallback is
+real). Player is still `MediaPlayer` + `SurfaceView`: FIT/FILL/ZOOM, 0.5×–2× speed, double-tap
+seek ±10 s, brightness/volume drags, lock, loop, and the true immersive landscape fullscreen dialog.

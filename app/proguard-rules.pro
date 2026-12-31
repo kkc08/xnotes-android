@@ -34,11 +34,8 @@
 -dontwarn java.beans.**
 -dontwarn jdk.dynalink.**
 
-# --- WebView JavaScript bridges (Spotify observer & JEE Mock Exam reader) -----------------------
+# --- WebView JavaScript bridges (JEE Mock Exam reader) ----------------------------------------
 -keepattributes JavascriptInterface,*Annotation*
--keepclassmembers class com.xnotes.ui.SpotifyMediaBridge {
-    @android.webkit.JavascriptInterface <methods>;
-}
 -keepclassmembers class com.xnotes.ui.mock.MockExamBridge {
     @android.webkit.JavascriptInterface <methods>;
 }
